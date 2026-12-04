@@ -35,6 +35,7 @@ describe('Pre-deploy package coverage guard', () => {
     const aliasFiles = Object.values(ALIAS_REQUESTS)
       .flatMap((aliases) => Object.values(aliases))
       .reduce((n, files) => n + files.length, 0);
+    assert.deepEqual(HOSTS, ['rum.hlx-cloudflare.page', 'rum.hlx.page']);
     assert.equal(urls.length, HOSTS.length * (legacyFiles + aliasFiles));
     HOSTS.forEach((host) => {
       assert(urls.includes(`https://${host}${WEB_VITALS_SOURCE}`), `${host} web-vitals`);
@@ -95,7 +96,7 @@ describe('Scheduled package coverage check', () => {
   const output = [
     '2 of 6 package requests would not be served:',
     '  502 https://rum.hlx.page/.rum/@adobe/helix-rum-enhancer@^2/src/plugins/a11y.js  Release file unavailable: 404',
-    '  404 https://rum.hlx3.page/.rum/@adobe/helix-rum-js@^1/src/index.js  Unknown release',
+    '  404 https://rum.hlx-cloudflare.page/.rum/@adobe/helix-rum-js@^1/src/index.js  Unknown release',
     'Release the libraries and run the backfills before deploying (docs/PACKAGE-SERVING.md).',
   ].join('\n');
 
@@ -105,7 +106,7 @@ describe('Scheduled package coverage check', () => {
     const file = join(dir, 'coverage.txt');
     writeFileSync(file, output);
     assert.deepEqual(refusedRequests(output), [
-      '404 https://rum.hlx3.page/.rum/@adobe/helix-rum-js@^1/src/index.js',
+      '404 https://rum.hlx-cloudflare.page/.rum/@adobe/helix-rum-js@^1/src/index.js',
       '502 https://rum.hlx.page/.rum/@adobe/helix-rum-enhancer@^2/src/plugins/a11y.js',
     ]);
     const { marker } = summarize(file);

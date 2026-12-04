@@ -2,53 +2,50 @@
 
 ## Selected authorization model
 
-- npm publication uses OIDC through a trusted publisher requiring the GitHub `release` environment. Mainline and 1.x need no npm token.
-- GitHub publication uses the job's short-lived `github.token` / `GITHUB_TOKEN`, not `adobe-bot`, a PAT, a custom App key or `RELEASE_GITHUB_TOKEN`.
-- Build/test jobs default to read-only repository access. Only publishing jobs request the write permissions needed for tags, GitHub releases and release-branch updates. Metadata helpers retain their explicit, narrower permissions.
-- Stored provider/notification credentials belong in the corresponding protected environment, never a shared publishing credential exposed to branch CI.
+- The collector isn't published to npm (`npmPublish: false`). A release deploys the edge bundle to Fastly and Cloudflare (`npm run deploy` in semantic-release's publish step).
+- GitHub release and tag bookkeeping uses the job's short-lived `github.token` / `GITHUB_TOKEN`, not `adobe-bot`, a PAT, a custom App key or `RELEASE_GITHUB_TOKEN`.
+- Build/test jobs default to read-only repository access. Only the release job requests the write permissions needed for tags and GitHub releases. Metadata helpers retain their explicit, narrower permissions.
+- Provider credentials belong in the protected environment of the job that uses them, never in repository or organization secrets that branch CI can read.
 
 ## Explicit publication pause
 
-The repository variable `RELEASE_ENABLED` must compare equal to `true` for normal publication. It remains false during this migration. Unset/false skips publication while ordinary tests continue. Collector CI deployment and maintenance have independent `CI_DEPLOY_ENABLED` and `MAINTENANCE_ENABLED` switches.
+The repository variable `RELEASE_ENABLED` must compare equal to `true` for a release. It has been `true` since 2 December 2026; the first release under this setup was 3.6.0. Unset/false skips publication while ordinary tests continue.
 
-These switches are operational controls, not authorization boundaries. Exact ref guards and environment branch policies remain required. Keep all switches false until the appropriate reviewed path has been validated.
+CI deployment (`CI_DEPLOY_ENABLED`) and the Fastly cleanup (`MAINTENANCE_ENABLED`) have their own switches. Both are false, and their environments have no credentials yet (see below).
+
+These switches are operational controls, not authorization boundaries. Exact ref guards and environment branch policies remain required. Keep `CI_DEPLOY_ENABLED` and `MAINTENANCE_ENABLED` false until their environments have credentials and the path has been validated.
 
 ## Source branches and generated metadata
 
-Releases do not commit version/changelog changes back to `main` or `1.x`. The `@semantic-release/git` plugin is removed. npm's prepare step can update package metadata in the ephemeral release workspace, but no source-branch push is made.
+Releases do not commit version/changelog changes back to `main`. The `@semantic-release/git` plugin is removed, and no source-branch push is made.
 
-Release-local notes are generated in `release-notes.md`, attached to the GitHub release, and included in the artifact branches where those are published. The generated file is cleared before each CI release. GitHub Releases/npm version metadata are authoritative; the source branch's historical `CHANGELOG.md` and package version are no longer automatically maintained by a publishing account.
+Release notes are generated in `release-notes.md` and attached to the GitHub release. The generated file is cleared before each release. GitHub Releases are authoritative; the historical `CHANGELOG.md` and the `package.json` version on `main` are no longer maintained automatically.
 
-No publisher gets a PR-review or force-push bypass on source branches. The old `adobe-bot` review allowances are removed. Repository review requirements remain enabled for administrators as well.
+GitHub release immutability is enabled. semantic-release creates a draft, attaches `release-notes.md` and then publishes it; once published, a release can't get assets added. If the asset upload fails (as for 3.6.0, before `@semantic-release/github` 12.0.11), the deploy has already happened: publish the draft by hand, with the notes in its body.
 
-## Preserved AEM delivery path and accepted trade-off
-
-The tagger-backed 2.x publication path remains:
-
-`release-* branches → AEM Code Sync → aem.live`
-
-The GitHub Actions App identity is allowed to create/update/force-update only the existing `release-*` branch pattern. Deletion remains blocked. Source-branch bypasses are not granted to this identity.
-
-**Accepted policy trade-off:** this is the generic GitHub Actions identity, not a job- or environment-specific branch writer. Another same-repository workflow that can request a write token can use the release-branch allowance too. The maintainer explicitly selected this model rather than a dedicated publisher App. Do not describe protected environments as isolating GitHub release-branch writes to one workflow; they still protect npm OIDC claims and stored environment secrets.
-
-GitHub Actions does not recursively run ordinary workflows for pushes made with GITHUB_TOKEN. AEM Code Sync is an external integration; delivery must be checked with the canary workflow before relying on this path. No live delivery claim is based solely on local Git tests.
+No publisher gets a PR-review or force-push bypass on `main`. The old `adobe-bot` review allowances are removed. Repository review requirements remain enabled for administrators as well.
 
 ## Validation
 
-`npm run test-release` loads the release configuration and resolves every plugin without publishing credentials. It also verifies there is no source-commit plugin or obsolete credentialed dry-run script. The tagger-backed packages additionally run local bare-Git tests for ref names, dirty/detached worktrees, missing/unsafe artifacts, atomic failure and stale leases.
+`npm run test-release` loads the release configuration and resolves every plugin without publishing credentials. It also verifies there is no source-commit plugin or obsolete credentialed dry-run script, and that every workflow action is pinned to a commit SHA.
 
-Run the normal lint/browser/Node suites and `actionlint .github/workflows/*` as well. No validation command should reintroduce a publishing token into branch tests.
+Run the normal lint/Node suites and `actionlint .github/workflows/*` as well. No validation command should reintroduce a publishing token into branch tests.
+
+The release job runs `npm run verify-package-coverage` before it deploys (see [PACKAGE-SERVING.md](PACKAGE-SERVING.md)). It doesn't run the post-deploy tests: after a deploy, run `TEST_INTEGRATION=true npm run test-postdeploy` (without `CI`) against the production domains.
 
 ## Collector environments
 
-The `production`, `ci` and `maintenance` environments allow only reviewed main. Normal publication also requires RELEASE_ENABLED; manual CI deployment and cleanup use their own default-off switches.
+The `production`, `ci` and `maintenance` environments allow only reviewed `main`. Normal publication also requires `RELEASE_ENABLED`; CI deployment and cleanup use their own default-off switches.
 
-The collector uses its built-in GitHub token for GitHub release/tag bookkeeping; no GitHub bot secret is needed. Its provider operations still need narrowly scoped credentials:
+The collector uses its built-in GitHub token for GitHub release/tag bookkeeping; no GitHub bot secret is needed. Its provider operations need narrowly scoped credentials:
 
-- production: `HLX_FASTLY_AUTH`, `HLX_CLOUDFLARE_AUTH`, account/email configuration and the licensed `IAB_SPIDER_LIST`; optional Slack webhook.
-- ci: a CI-only Fastly token/service ID and a distinct `HLX_CLOUDFLARE_CI_AUTH`, with CI account/configuration. Never fall back to the production token or default production service.
-- maintenance: a cleanup-only Fastly token scoped to the non-production services it may manage.
+- **production** (release job, `semantic-release.yml`):
+  - `HLX_FASTLY_AUTH`: Fastly automation token "rum-collector prod deploy GH env", role Engineer, limited to the production service `5Qir8H8bLeaRuldIp9TWq4`, expires 30 November 2027.
+  - `HLX_CLOUDFLARE_AUTH`: Cloudflare account token with Workers Scripts and Workers KV Storage write on the Helix account only, expires 30 November 2027.
+  - `HLX_CLOUDFLARE_ACCOUNT` and `HLX_CLOUDFLARE_EMAIL`.
+  - Renew both tokens before they expire and pipe the new values straight into the environment secrets.
+- **repository secrets**, readable by every workflow: `IAB_SPIDER_LIST` (the licensed IAB spider list, which the build compiles in), the optional `SLACK_WEBHOOK`, and the CI service ID `HLX_FASTLY_CI_ID`. None of them can deploy anything or act on Fastly or Cloudflare, so they stay repository-wide by decision.
+- **ci** (`deploy-ci.yml`): no credentials yet. It needs a CI-only Fastly token (`HLX_FASTLY_CI_AUTH`) and a CI-only `HLX_CLOUDFLARE_CI_AUTH`, plus `HLX_CLOUDFLARE_ACCOUNT` and `HLX_CLOUDFLARE_EMAIL`; the repository copies of those two were removed on 4 December 2026. Never fall back to the production token or default production service.
+- **maintenance** (`cleanup-fastly.yml`): no credentials yet. It needs a cleanup-only Fastly token (`FASTLY_CLEANUP_AUTH`) scoped to the non-production services it may manage.
 
 GitHub secret copies/grants for the old shared publishing/deployment credentials were removed in the hard cutover. That does not revoke their issuer permissions elsewhere. Do not restore broad repository/organization copies to make a job pass.
-
-The collector's build-only check verifies the actual edge ZIP. Deployment remains separate and default-off. Provider deployment has not been validated by the credential-free release-config check.

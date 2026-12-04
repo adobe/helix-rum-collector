@@ -115,7 +115,7 @@ describe('Verified Helix package registry', () => {
       'release-2-x--helix-rum-enhancer': { 'release-manifest.json': manifest, 'src/index.js': 'alias copy, not used' },
       'release-2-53-0--helix-rum-enhancer': { 'release-manifest.json': manifest, 'src/index.js': js },
     });
-    const resp = await respondHelixPkgReg(request('/.rum/@adobe/helix-rum-enhancer@%5E2/src/index.js', 'rum.hlx3.page'));
+    const resp = await respondHelixPkgReg(request('/.rum/@adobe/helix-rum-enhancer@%5E2/src/index.js', 'helix-rum-collector-ci.edgecompute.app'));
     assert.equal(resp.status, 200);
     assert.equal(await resp.text(), js);
     assert.equal(resp.headers.get('cache-control'), 'public, max-age=3600');

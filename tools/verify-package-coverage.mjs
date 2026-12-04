@@ -21,6 +21,7 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { respondHelixPkgReg } from '../src/hlxpkgreg.mjs';
 import { LEGACY_RELEASES } from '../src/legacy-releases.mjs';
+import { BACKENDS } from '../src/utils.mjs';
 
 // Files that loaders request through aliases (rum.hlx.page logs, November 2026).
 export const ALIAS_REQUESTS = {
@@ -40,9 +41,9 @@ export const ALIAS_REQUESTS = {
   },
 };
 
-// The collector's production hosts select the aem.live backend (aem.live, aem-fastly.live,
-// aem-cloudflare.live).
-export const HOSTS = ['rum.hlx.page', 'rum.hlx3.page', 'rum.hlx-cloudflare.page'];
+// The collector's production domains; each selects the aem.live host its requests read
+// (rum.hlx.page: aem.live, rum.hlx-cloudflare.page: aem-cloudflare.live).
+export const HOSTS = BACKENDS.map((b) => b.proddomain);
 
 export function coverageRequests() {
   const paths = [];

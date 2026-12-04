@@ -27,6 +27,7 @@ import {
   parseSignatureAgent,
   sourceTargetValidator,
   bloatControl,
+  backendSuffix,
 } from '../src/utils.mjs';
 
 import knownUserAgents from './fixtures/user-agents.json' with { type: 'json' };
@@ -605,5 +606,19 @@ Pellentesque viverra id magna vel varius. Lorem ipsum dolor sit amet, consectetu
     // an explicitly supplied URL is never replaced by the fallback, even if invalid
     assert.strictEqual(getPageUrl('not_a_url', req), 'not_a_url');
     assert.strictEqual(getPageUrl('https://www.other.com/', req), 'https://www.other.com/');
+  });
+});
+
+describe('backendSuffix', () => {
+  it('selects the aem.live host each collector domain reads', () => {
+    assert.strictEqual(backendSuffix('rum.hlx.page'), '');
+    assert.strictEqual(backendSuffix('rum.hlx-cloudflare.page'), '-cloudflare');
+    assert.strictEqual(backendSuffix('helix-rum-collector-ci.edgecompute.app'), '-fastly');
+    assert.strictEqual(backendSuffix('helix3--helix-rum-collector-ci.helix-runtime.workers.dev'), '-cloudflare');
+  });
+
+  it('reads aem.live for any other host, including the retired rum.hlx3.page', () => {
+    assert.strictEqual(backendSuffix('rum.hlx3.page'), '');
+    assert.strictEqual(backendSuffix('www.example.com'), '');
   });
 });
