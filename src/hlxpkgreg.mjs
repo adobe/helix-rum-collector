@@ -12,7 +12,7 @@
 /* eslint-env serviceworker */
 import { cleanupHeaders } from './cdnutils.mjs';
 import { LEGACY_RELEASES } from './legacy-releases.mjs';
-import { BACKENDS } from './utils.mjs';
+import { backendSuffix } from './utils.mjs';
 
 // Versions whose branch name (non-alphanumerics replaced by '-') is unambiguous; the
 // release tooling only publishes these.
@@ -55,16 +55,6 @@ export function getReleaseVersion(verstr) {
         return null;
       }
   }
-}
-
-function getBackendSuffix(url) {
-  const { hostname } = url;
-
-  const backend = BACKENDS.find((b) => b.proddomain === hostname || b.cidomain === hostname);
-  if (backend) {
-    return `-${backend.provider}`;
-  }
-  return '';
 }
 
 export function branchFor(version) {
@@ -145,7 +135,7 @@ export async function respondHelixPkgReg(req) {
     return refuse(404, 'No file');
   }
 
-  const backend = getBackendSuffix(url);
+  const backend = backendSuffix(url.hostname);
   const fetchBranch = (branch, path) => fetch(
     new Request(`https://${branch}--${pkgname}--adobe.aem${backend}.live/${path}`),
     { backend: 'hlxpkgreg' },

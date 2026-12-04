@@ -20,7 +20,7 @@ Successful responses carry `x-rum-release` (the exact version) and `x-rum-integr
 
 ## Pre-deploy guard
 
-Because nothing falls back, the release job runs `npm run verify-package-coverage` before `semantic-release` deploys. `tools/verify-package-coverage.mjs` replays every package request that carries real traffic through this handler, against the live release branches, on all three backends (aem.live, aem-fastly.live, aem-cloudflare.live):
+Because nothing falls back, the release job runs `npm run verify-package-coverage` before `semantic-release` deploys. `tools/verify-package-coverage.mjs` replays every package request that carries real traffic through this handler, against the live release branches, for both production domains: `rum.hlx.page` (reads aem.live) and `rum.hlx-cloudflare.page` (reads aem-cloudflare.live):
 
 - the alias requests in `ALIAS_REQUESTS` (`^2` and `^1` for both packages, including every enhancer plugin and the vendored web-vitals source);
 - every approved file of every release in `src/legacy-releases.mjs`, at its exact version.
