@@ -44,7 +44,7 @@ The collector uses its built-in GitHub token for GitHub release/tag bookkeeping;
   - `HLX_CLOUDFLARE_AUTH`: Cloudflare account token with Workers Scripts and Workers KV Storage write on the Helix account only, expires 30 November 2027.
   - `HLX_CLOUDFLARE_ACCOUNT` and `HLX_CLOUDFLARE_EMAIL`.
   - Renew both tokens before they expire and pipe the new values straight into the environment secrets.
-- **repository secrets**, readable by every workflow, so only values that aren't confidential: `IAB_SPIDER_LIST`, the optional `SLACK_WEBHOOK`, and the CI service ID `HLX_FASTLY_CI_ID`.
+- **repository secrets**, readable by every workflow: `IAB_SPIDER_LIST` (the licensed IAB spider list, which the build compiles in), the optional `SLACK_WEBHOOK`, and the CI service ID `HLX_FASTLY_CI_ID`. None of them can deploy anything or act on Fastly or Cloudflare, so they stay repository-wide by decision.
 - **ci** (`deploy-ci.yml`): no credentials yet. It needs a CI-only Fastly token (`HLX_FASTLY_CI_AUTH`) and a CI-only `HLX_CLOUDFLARE_CI_AUTH`, plus `HLX_CLOUDFLARE_ACCOUNT` and `HLX_CLOUDFLARE_EMAIL`; the repository copies of those two were removed on 4 December 2026. Never fall back to the production token or default production service.
 - **maintenance** (`cleanup-fastly.yml`): no credentials yet. It needs a cleanup-only Fastly token (`FASTLY_CLEANUP_AUTH`) scoped to the non-production services it may manage.
 
