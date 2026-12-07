@@ -14,18 +14,34 @@ import { isSpider } from './spiders.mjs';
 import { bots } from './bots.mjs';
 import { cleanPath } from './privacy.mjs';
 
+// The collector's deployments. `prodsuffix` selects the aem.live host the production
+// domain reads release branches from: rum.hlx-cloudflare.page reads aem-cloudflare.live,
+// rum.hlx.page reads aem.live. The CI deployments read aem-<provider>.live.
 export const BACKENDS = [
   {
     provider: 'cloudflare',
     proddomain: 'rum.hlx-cloudflare.page',
+    prodsuffix: '-cloudflare',
     cidomain: 'helix3--helix-rum-collector-ci.helix-runtime.workers.dev',
   },
   {
     provider: 'fastly',
-    proddomain: 'rum.hlx3.page',
+    proddomain: 'rum.hlx.page',
+    prodsuffix: '',
     cidomain: 'helix-rum-collector-ci.edgecompute.app',
   },
 ];
+
+// The aem.live host suffix for a request to `hostname` ('' is aem.live, '-fastly' is
+// aem-fastly.live, '-cloudflare' is aem-cloudflare.live). Any other host reads aem.live.
+export function backendSuffix(hostname) {
+  const prod = BACKENDS.find((b) => b.proddomain === hostname);
+  if (prod) {
+    return prod.prodsuffix;
+  }
+  const ci = BACKENDS.find((b) => b.cidomain === hostname);
+  return ci ? `-${ci.provider}` : '';
+}
 
 export function isReasonableWeight(weight) {
   return [1, // debug

@@ -12,10 +12,12 @@
 /* eslint-env mocha */
 import assert from 'assert';
 import { describe, it } from 'node:test';
-import { BACKENDS } from '../src/utils.mjs';
+import { BACKENDS, backendSuffix } from '../src/utils.mjs';
 
 BACKENDS.forEach((env) => {
   const domain = !process.env.CI ? env.proddomain : env.cidomain;
+  // x-rum-trace names the aem.live host the package files came from.
+  const trace = `hlx${backendSuffix(domain)}`;
   describe(`Helix RUM Collector Post-Deploy Validation on ${env.provider}`, () => {
     it('Missing body returns 400', async function test() {
       if (!process.env.TEST_INTEGRATION) {
@@ -203,7 +205,7 @@ BACKENDS.forEach((env) => {
       // eslint-disable-next-line no-unused-expressions
       assert.match(response.headers.get('content-type'), /^text\/javascript/);
       assert.strictEqual(response.headers.get('x-frame-options'), 'DENY');
-      assert.strictEqual(response.headers.get('x-rum-trace'), `hlx-${env.provider}`);
+      assert.strictEqual(response.headers.get('x-rum-trace'), trace);
       assert.match(response.headers.get('x-rum-integrity'), /^sha384-/);
     });
 
@@ -222,7 +224,7 @@ BACKENDS.forEach((env) => {
       // eslint-disable-next-line no-unused-expressions
       assert.match(response.headers.get('content-type'), /^text\/javascript/);
       assert.strictEqual(response.headers.get('x-frame-options'), 'DENY');
-      assert.strictEqual(response.headers.get('x-rum-trace'), `hlx-${env.provider}`);
+      assert.strictEqual(response.headers.get('x-rum-trace'), trace);
       assert.strictEqual(response.headers.get('x-rum-release'), '1.9.0');
     });
 
@@ -253,7 +255,7 @@ BACKENDS.forEach((env) => {
       const ccHeader = respRange.headers.get('cache-control').split(',');
       assert(ccHeader.find((header) => header.trim() === 'max-age=3600'), 'Should have a max cache age of 3600');
       assert.strictEqual(respRange.headers.get('x-frame-options'), 'DENY');
-      assert.strictEqual(respRange.headers.get('x-rum-trace'), `hlx-${env.provider}`);
+      assert.strictEqual(respRange.headers.get('x-rum-trace'), trace);
 
       const respSpecific = await fetch(`https://${domain}/.rum/@adobe/helix-rum-enhancer@2.34.2/src/index.js`);
       assert.strictEqual(respSpecific.status, 200);
@@ -272,13 +274,13 @@ BACKENDS.forEach((env) => {
       const startTime = Date.now();
       const respRange = await fetch(`https://${domain}/.rum/@adobe/helix-rum-js@~2.17.0/dist/rum-standalone.js`);
       assert.strictEqual(respRange.status, 200);
-      assert.strictEqual(`hlx-${env.provider}`, respRange.headers.get('x-rum-trace'));
+      assert.strictEqual(trace, respRange.headers.get('x-rum-trace'));
       assert(Date.now() - startTime < 2000, 'Response took too long');
 
       const startTime2 = Date.now();
       const respSpecific = await fetch(`https://${domain}/.rum/@adobe/helix-rum-js@2.17.0/dist/rum-standalone.js`);
       assert.strictEqual(respSpecific.status, 200);
-      assert.strictEqual(`hlx-${env.provider}`, respSpecific.headers.get('x-rum-trace'));
+      assert.strictEqual(trace, respSpecific.headers.get('x-rum-trace'));
       assert(Date.now() - startTime2 < 2000, 'Response took too long');
     });
 
@@ -290,13 +292,13 @@ BACKENDS.forEach((env) => {
       const startTime = Date.now();
       const respRange = await fetch(`https://${domain}/.rum/@adobe/helix-rum-enhancer@%5E2/src/index.js`);
       assert.strictEqual(respRange.status, 200);
-      assert.strictEqual(`hlx-${env.provider}`, respRange.headers.get('x-rum-trace'));
+      assert.strictEqual(trace, respRange.headers.get('x-rum-trace'));
       assert(Date.now() - startTime < 2000, 'Response took too long');
 
       const startTime2 = Date.now();
       const respSpecific = await fetch(`https://${domain}/.rum/@adobe/helix-rum-enhancer@2.34.2/src/index.js`);
       assert.strictEqual(respSpecific.status, 200);
-      assert.strictEqual(`hlx-${env.provider}`, respSpecific.headers.get('x-rum-trace'));
+      assert.strictEqual(trace, respSpecific.headers.get('x-rum-trace'));
       assert(Date.now() - startTime2 < 2000, 'Response took too long');
     });
 
@@ -490,7 +492,7 @@ BACKENDS.forEach((env) => {
       assert.strictEqual(response.headers.get('access-control-allow-headers'), '*');
       assert.strictEqual(response.headers.get('access-control-expose-headers'), '*');
       assert.strictEqual(response.headers.get('x-frame-options'), 'DENY');
-      assert.strictEqual(response.headers.get('x-rum-trace'), `hlx-${env.provider}`);
+      assert.strictEqual(response.headers.get('x-rum-trace'), trace);
     });
 
     it('CORS headers are set for helix-rum-enhancer webcomponent plugin', async function test() {
@@ -506,7 +508,7 @@ BACKENDS.forEach((env) => {
       assert.strictEqual(response.headers.get('access-control-allow-headers'), '*');
       assert.strictEqual(response.headers.get('access-control-expose-headers'), '*');
       assert.strictEqual(response.headers.get('x-frame-options'), 'DENY');
-      assert.strictEqual(response.headers.get('x-rum-trace'), `hlx-${env.provider}`);
+      assert.strictEqual(response.headers.get('x-rum-trace'), trace);
     });
   });
 });

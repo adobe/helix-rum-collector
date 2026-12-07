@@ -7,7 +7,7 @@ This service is used to collect RUM (Real User Monitoring) Data, specifically Co
 ## Usage
 
 ```bash
-$ curl -X POST https://rum.hlx3.page/.rum/1  -d '{"cwv":{ "CLS": 1.0, "LCP": 1.0, "FID": 4 }, "id": "blablub", "weight": 2}' X-Forwarded-Host:example.com
+$ curl -X POST https://rum.hlx.page/.rum/1 -d '{"cwv":{ "CLS": 1.0, "LCP": 1.0, "FID": 4 }, "id": "blablub", "weight": 2}' -H 'X-Forwarded-Host: example.com'
 ```
 
 ## API
