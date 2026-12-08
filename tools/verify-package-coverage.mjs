@@ -61,25 +61,46 @@ export function coverageRequests() {
   return HOSTS.flatMap((host) => paths.map((path) => `https://${host}${path}`));
 }
 
-export async function verifyCoverage(urls, { concurrency = 8, respond = respondHelixPkgReg } = {}) {
+const sleep = (ms) => new Promise((resolve) => {
+  setTimeout(resolve, ms);
+});
+
+// A request that throws (the handler's fetch to aem.live failed, e.g. "fetch failed") is a
+// network error, not a refusal: retry it, `retryDelayMs` apart. A response, any status, is
+// final; a 404 or 502 is what the collector would serve.
+async function check(url, {
+  respond, attempts, retryDelayMs, wait,
+}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const resp = await respond({ url });
+      // eslint-disable-next-line no-await-in-loop
+      await resp.arrayBuffer();
+      return { status: resp.status, error: resp.headers.get('x-error') };
+    } catch (e) {
+      if (attempt >= attempts) {
+        return { error: attempts > 1 ? `${e.message} (${attempts} attempts)` : e.message };
+      }
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await wait(retryDelayMs * attempt);
+  }
+}
+
+export async function verifyCoverage(urls, {
+  concurrency = 8, respond = respondHelixPkgReg, attempts = 3, retryDelayMs = 2000, wait = sleep,
+} = {}) {
   const failures = [];
   let next = 0;
   const worker = async () => {
     while (next < urls.length) {
       const url = urls[next];
       next += 1;
-      let status;
-      let error;
-      try {
-        // eslint-disable-next-line no-await-in-loop
-        const resp = await respond({ url });
-        status = resp.status;
-        error = resp.headers.get('x-error');
-        // eslint-disable-next-line no-await-in-loop
-        await resp.arrayBuffer();
-      } catch (e) {
-        error = e.message;
-      }
+      // eslint-disable-next-line no-await-in-loop
+      const { status, error } = await check(url, {
+        respond, attempts, retryDelayMs, wait,
+      });
       if (status !== 200) {
         failures.push({ url, status, error });
       }
