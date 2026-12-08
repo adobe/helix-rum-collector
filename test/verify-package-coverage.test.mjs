@@ -58,8 +58,39 @@ describe('Pre-deploy package coverage guard', () => {
       respond: async () => {
         throw new Error('boom');
       },
+      attempts: 1,
     });
     assert.deepEqual(thrown, [{ url: 'https://c/x.js', status: undefined, error: 'boom' }]);
+  });
+
+  it('retries network errors, but not refusals', async () => {
+    const calls = {};
+    const waits = [];
+    const respond = async ({ url }) => {
+      calls[url] = (calls[url] ?? 0) + 1;
+      if (url.endsWith('/flaky.js') && calls[url] < 3) {
+        throw new TypeError('fetch failed');
+      }
+      if (url.endsWith('/down.js')) {
+        throw new TypeError('fetch failed');
+      }
+      return url.endsWith('/bad.js')
+        ? new Response('no', { status: 404, headers: { 'x-error': 'Not in an approved release' } })
+        : new Response('ok', { status: 200 });
+    };
+    const wait = async (ms) => {
+      waits.push(ms);
+    };
+    const failures = await verifyCoverage(['https://a/flaky.js', 'https://a/down.js', 'https://a/bad.js'], {
+      respond, wait, concurrency: 1,
+    });
+    assert.deepEqual(failures, [
+      { url: 'https://a/bad.js', status: 404, error: 'Not in an approved release' },
+      { url: 'https://a/down.js', status: undefined, error: 'fetch failed (3 attempts)' },
+    ]);
+    assert.deepEqual(calls, { 'https://a/flaky.js': 3, 'https://a/down.js': 3, 'https://a/bad.js': 1 });
+    // Backs off: 2s, then 4s, for each request that keeps failing.
+    assert.deepEqual(waits, [2000, 4000, 2000, 4000]);
   });
 
   it('runs in the release job before semantic-release deploys', () => {
