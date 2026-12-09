@@ -16,7 +16,7 @@ import { createHash } from 'crypto';
 import { gzipSync } from 'zlib';
 import { afterEach, describe, it } from 'node:test';
 import {
-  branchFor, decodeBody, getReleaseVersion, respondHelixPkgReg,
+  LOOKUP_CACHE, branchFor, decodeBody, getReleaseVersion, respondHelixPkgReg,
 } from '../src/hlxpkgreg.mjs';
 import { LEGACY_RELEASES } from '../src/legacy-releases.mjs';
 
@@ -38,9 +38,12 @@ const manifestFor = (pkg, version, files) => JSON.stringify({
  */
 function fakeAemLive(site, { plain = false, headers = {} } = {}) {
   const requested = [];
+  // The fetch options per URL, kept out of the array's compared contents.
+  Object.defineProperty(requested, 'options', { value: {} });
   global.fetch = async (req, opts) => {
     assert.equal(opts.backend, 'hlxpkgreg');
     requested.push(req.url);
+    requested.options[req.url] = opts;
     const url = new URL(req.url);
     const [branch] = url.hostname.split('--adobe.aem');
     const files = Object.hasOwn(site, branch) ? site[branch] : {};
@@ -128,6 +131,50 @@ describe('Verified Helix package registry', () => {
       'https://release-2-x--helix-rum-enhancer--adobe.aem-fastly.live/package.json',
       'https://release-2-x--helix-rum-enhancer--adobe.aem-fastly.live/release-manifest.json',
     ]);
+  });
+
+  it('caches the JSON lookups on Cloudflare for an hour, the file as aem.live says', async () => {
+    const js = '// enhancer 2.53.0\n';
+    const manifest = manifestFor('helix-rum-enhancer', '2.53.0', { 'src/index.js': js });
+    const requested = fakeAemLive({
+      'release-2-x--helix-rum-enhancer': { 'release-manifest.json': manifest, 'package.json': '{"version":"2.53.0"}' },
+      'release-2-53-0--helix-rum-enhancer': { 'release-manifest.json': manifest, 'src/index.js': js },
+    });
+    const resp = await respondHelixPkgReg(request('/.rum/@adobe/helix-rum-enhancer@%5E2/src/index.js', 'rum.aem-cloudflare.page'));
+    assert.equal(resp.status, 200);
+    assert.equal(resp.headers.get('x-rum-trace'), 'hlx');
+    const lookups = [
+      'https://release-2-x--helix-rum-enhancer--adobe.aem.live/release-manifest.json',
+      'https://release-2-x--helix-rum-enhancer--adobe.aem.live/package.json',
+      'https://release-2-53-0--helix-rum-enhancer--adobe.aem.live/release-manifest.json',
+    ];
+    assert.deepEqual([...requested].sort(), [...lookups, 'https://release-2-53-0--helix-rum-enhancer--adobe.aem.live/src/index.js'].sort());
+    lookups.forEach((url) => assert.deepEqual(requested.options[url].cf, LOOKUP_CACHE, url));
+    // .js is cached by default, with aem.live's own max-age.
+    assert.equal(requested.options['https://release-2-53-0--helix-rum-enhancer--adobe.aem.live/src/index.js'].cf, undefined);
+    assert.equal(LOOKUP_CACHE.cacheEverything, true);
+    assert.deepEqual(LOOKUP_CACHE.cacheTtlByStatus, {
+      '200-299': 3600, 404: 60, '400-403': -1, '405-599': -1,
+    });
+  });
+
+  it('leaves the lookups on Fastly as they were', async () => {
+    const js = '// rum-js 2.18.0\n';
+    const requested = fakeAemLive({
+      'release-2-18-0--helix-rum-js': {
+        'release-manifest.json': manifestFor('helix-rum-js', '2.18.0', { 'dist/rum-standalone.js': js }),
+        'dist/rum-standalone.js': js,
+      },
+    });
+    globalThis.CacheOverride = class {};
+    try {
+      const resp = await respondHelixPkgReg(request('/.rum/@adobe/helix-rum-js@2.18.0/dist/rum-standalone.js', 'rum.hlx.page'));
+      assert.equal(resp.status, 200);
+    } finally {
+      delete globalThis.CacheOverride;
+    }
+    Object.values(requested.options).forEach((opts) => assert.deepEqual(opts, { backend: 'hlxpkgreg' }));
+    assert.equal(requested.length, 2);
   });
 
   it('verifies releases without a manifest against the npm-derived legacy table', async () => {

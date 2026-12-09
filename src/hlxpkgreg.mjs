@@ -115,6 +115,25 @@ function refuse(status, message, details) {
  *   releases that predate manifests, from LEGACY_RELEASES, built from verified npm tarballs;
  * - anything unlisted, missing or mismatched is refused. There is no other source.
  */
+// Cloudflare caching for the JSON lookups: the alias manifest and package.json, and the exact
+// release's manifest. Workers cache a subrequest only for default-cacheable file types (.js,
+// not .json), so without this every package request on Cloudflare fetched up to three JSON
+// files from aem.live. After 3.6.0 that was millions of requests a day, until aem.live
+// rate-limited the Workers egress IP, and its 429s refused package requests (there is no
+// fallback). An hour per data center keeps it to a trickle; a moved alias reaches Cloudflare
+// within the hour. A 404 (an exact release without a manifest) is cached for a minute,
+// errors not at all. Fastly's readthrough cache already keeps aem.live's max-age, so Fastly
+// fetches stay as they were.
+export const LOOKUP_CACHE = {
+  cacheEverything: true,
+  cacheTtlByStatus: {
+    '200-299': 3600, 404: 60, '400-403': -1, '405-599': -1,
+  },
+};
+
+// Fastly's runtime defines CacheOverride; the edge adapter detects Fastly the same way.
+const onFastly = () => typeof globalThis.CacheOverride !== 'undefined';
+
 export async function respondHelixPkgReg(req) {
   const url = new URL(req.url);
   const paths = decodeURI(url.pathname).split('/').slice(3);
@@ -136,12 +155,12 @@ export async function respondHelixPkgReg(req) {
   }
 
   const backend = backendSuffix(url.hostname);
-  const fetchBranch = (branch, path) => fetch(
+  const fetchBranch = (branch, path, init = {}) => fetch(
     new Request(`https://${branch}--${pkgname}--adobe.aem${backend}.live/${path}`),
-    { backend: 'hlxpkgreg' },
+    { backend: 'hlxpkgreg', ...init },
   );
   const readJson = async (branch, path) => {
-    const resp = await fetchBranch(branch, path);
+    const resp = await fetchBranch(branch, path, onFastly() ? {} : { cf: LOOKUP_CACHE });
     if (resp.status !== 200) {
       return null;
     }

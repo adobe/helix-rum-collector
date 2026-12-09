@@ -12,6 +12,15 @@
 
 Successful responses carry `x-rum-release` (the exact version) and `x-rum-integrity` (the verified digest). Bodies are served decoded; the CDN compresses them.
 
+### Caching the lookups
+
+Each request needs up to three JSON files from aem.live: the alias's `release-manifest.json` and `package.json`, and the exact release's `release-manifest.json`.
+
+- **Fastly** caches them like any other origin response, for aem.live's `max-age` (2 hours).
+- **Cloudflare** Workers cache subrequests only for default-cacheable file types: `.js`, not `.json`. The lookups therefore pass `cf: LOOKUP_CACHE` (`src/hlxpkgreg.mjs`): a `2xx` is cached for **1 hour** per data center, a `404` (an exact release without a manifest) for 1 minute, and errors such as `429` not at all. Without it, collector 3.6.0 sent aem.live millions of uncached lookups a day, mostly for `rum.aem-cloudflare.page`, and aem.live answered part of them with `429`, which refused the package request.
+
+So a library release reaches the collector within an hour on Cloudflare and two on Fastly. The release job checks that the new release branches are served before it finishes (`release-sync.mjs` in the libraries).
+
 `/.rum/web-vitals/dist/web-vitals.iife.js`, which enhancer releases before the bundled CWV plugin load at runtime, is served from `src/vendor/web-vitals.iife.js` of `helix-rum-enhancer@^2`, the pinned copy each enhancer release ships and lists in its manifest. Every other `/.rum/web-vitals` path is a 404.
 
 ## Legacy releases
