@@ -104,17 +104,6 @@ function refuse(status, message, details) {
   });
 }
 
-/**
- * Serves a file of a RUM package from its release branch on aem.live, but only if its
- * decoded bytes match the approved SHA-384 digest for that exact release:
- *
- * - an alias (^2, ~2.17) is resolved to the exact version it currently points to
- *   (release-manifest.json, or package.json for older releases), and the file is served
- *   from that version's write-once release-X-Y-Z branch;
- * - the approved digests come from that exact branch's release-manifest.json or, for
- *   releases that predate manifests, from LEGACY_RELEASES, built from verified npm tarballs;
- * - anything unlisted, missing or mismatched is refused. There is no other source.
- */
 // Cloudflare caching for the JSON lookups: the alias manifest and package.json, and the exact
 // release's manifest. Workers cache a subrequest only for default-cacheable file types (.js,
 // not .json), so without this every package request on Cloudflare fetched up to three JSON
@@ -134,6 +123,17 @@ export const LOOKUP_CACHE = {
 // Fastly's runtime defines CacheOverride; the edge adapter detects Fastly the same way.
 const onFastly = () => typeof globalThis.CacheOverride !== 'undefined';
 
+/**
+ * Serves a file of a RUM package from its release branch on aem.live, but only if its
+ * decoded bytes match the approved SHA-384 digest for that exact release:
+ *
+ * - an alias (^2, ~2.17) is resolved to the exact version it currently points to
+ *   (release-manifest.json, or package.json for older releases), and the file is served
+ *   from that version's write-once release-X-Y-Z branch;
+ * - the approved digests come from that exact branch's release-manifest.json or, for
+ *   releases that predate manifests, from LEGACY_RELEASES, built from verified npm tarballs;
+ * - anything unlisted, missing or mismatched is refused. There is no other source.
+ */
 export async function respondHelixPkgReg(req) {
   const url = new URL(req.url);
   const paths = decodeURI(url.pathname).split('/').slice(3);
