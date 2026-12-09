@@ -153,9 +153,29 @@ describe('Verified Helix package registry', () => {
     // .js is cached by default, with aem.live's own max-age.
     assert.equal(requested.options['https://release-2-53-0--helix-rum-enhancer--adobe.aem.live/src/index.js'].cf, undefined);
     assert.equal(LOOKUP_CACHE.cacheEverything, true);
-    assert.deepEqual(LOOKUP_CACHE.cacheTtlByStatus, {
-      '200-299': 3600, 404: 60, '400-403': -1, '405-599': -1,
+  });
+
+  it('keeps a lookup by status: 2xx an hour, a 4xx five minutes, passing refusals and errors not', () => {
+    // Cloudflare's cacheTtlByStatus: keys are a status or an inclusive range.
+    const ranges = Object.entries(LOOKUP_CACHE.cacheTtlByStatus).map(([key, ttl]) => {
+      const [from, to = from] = String(key).split('-').map(Number);
+      return { from, to, ttl };
     });
+    const ttl = (status) => {
+      const matches = ranges.filter(({ from, to }) => status >= from && status <= to);
+      assert.ok(matches.length <= 1, `status ${status} is in ${matches.length} ranges`);
+      return matches[0]?.ttl;
+    };
+    for (let status = 200; status <= 599; status += 1) {
+      if (status < 300 || status >= 400) {
+        assert.notEqual(ttl(status), undefined, `status ${status} has no cache time`);
+      }
+    }
+    [200, 203, 299].forEach((s) => assert.equal(ttl(s), 3600, s));
+    // 304 revalidations take the 2xx time; other 3xx follow aem.live's headers.
+    [301, 304].forEach((s) => assert.equal(ttl(s), undefined, s));
+    [400, 404, 405, 410, 414, 451, 499].forEach((s) => assert.equal(ttl(s), 300, s));
+    [401, 402, 403, 408, 429, 500, 502, 503, 599].forEach((s) => assert.equal(ttl(s), -1, s));
   });
 
   it('leaves the lookups on Fastly as they were', async () => {

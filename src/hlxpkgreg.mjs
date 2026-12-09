@@ -110,13 +110,28 @@ function refuse(status, message, details) {
 // files from aem.live. After 3.6.0 that was millions of requests a day, until aem.live
 // rate-limited the Workers egress IP, and its 429s refused package requests (there is no
 // fallback). An hour per data center keeps it to a trickle; a moved alias reaches Cloudflare
-// within the hour. A 404 (an exact release without a manifest) is cached for a minute,
-// errors not at all. Fastly's readthrough cache already keeps aem.live's max-age, so Fastly
+// within the hour. Fastly's readthrough cache already keeps aem.live's max-age, so Fastly
 // fetches stay as they were.
+//
+// A 4xx is kept as long as aem.live lets CDNs keep a 404 (surrogate-control: max-age=300).
+// It answers a question about this URL that doesn't change in minutes: a release without a
+// manifest (everything before rum-js 2.18.0 and rum-enhancer 2.53.0), the frozen 1.x
+// aliases, a branch that doesn't exist, a malformed name. The exceptions are refusals that
+// lift on their own (access 401-403, timeout 408, rate limit 429): caching those would turn a
+// moment's refusal into minutes. Nor are server errors cached. Ranges must not overlap; 304
+// takes the 2xx time.
 export const LOOKUP_CACHE = {
   cacheEverything: true,
   cacheTtlByStatus: {
-    '200-299': 3600, 404: 60, '400-403': -1, '405-599': -1,
+    '200-299': 3600,
+    400: 300,
+    '401-403': -1,
+    '404-407': 300,
+    408: -1,
+    '409-428': 300,
+    429: -1,
+    '430-499': 300,
+    '500-599': -1,
   },
 };
 
