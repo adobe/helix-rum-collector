@@ -12,6 +12,26 @@
 
 Successful responses carry `x-rum-release` (the exact version) and `x-rum-integrity` (the verified digest). Bodies are served decoded; the CDN compresses them.
 
+### Caching the lookups
+
+Each request needs up to three JSON files from aem.live: the alias's `release-manifest.json` and `package.json`, and the exact release's `release-manifest.json`.
+
+- **Fastly** caches them like any other origin response, for aem.live's `max-age` (2 hours).
+- **Cloudflare** Workers cache subrequests only for default-cacheable file types: `.js`, not `.json`. The lookups therefore pass `cf: LOOKUP_CACHE` (`src/hlxpkgreg.mjs`), per data center:
+
+| Status | Cached for | Why |
+| --- | --- | --- |
+| `2xx` (and `304`) | 1 hour | |
+| other `4xx`, mostly `404` | 5 minutes, as long as aem.live lets CDNs keep a 404 | a release without a manifest (before rum-js 2.18.0 / rum-enhancer 2.53.0), the frozen 1.x aliases, a branch that doesn't exist, a malformed name |
+| `401`-`403`, `408`, `429` | not cached | access, timeout and rate limit refusals lift on their own |
+| `5xx` | not cached | |
+
+Without it, collector 3.6.0 sent aem.live millions of uncached lookups a day, mostly for `rum.aem-cloudflare.page`, and aem.live answered part of them with `429`, which refused the package request.
+
+Right after a release, a data center whose alias entry expires before Code Sync has finished the new exact branch can keep that branch's `404`, or a manifest of the wrong version, for 5 minutes or an hour, and refuse the new version there meanwhile. The release job's full sync and check normally finish within two minutes of the push.
+
+So a library release reaches the collector within an hour on Cloudflare and two on Fastly. The release job checks that the new release branches are served before it finishes (`release-sync.mjs` in the libraries).
+
 `/.rum/web-vitals/dist/web-vitals.iife.js`, which enhancer releases before the bundled CWV plugin load at runtime, is served from `src/vendor/web-vitals.iife.js` of `helix-rum-enhancer@^2`, the pinned copy each enhancer release ships and lists in its manifest. Every other `/.rum/web-vitals` path is a 404.
 
 ## Legacy releases
