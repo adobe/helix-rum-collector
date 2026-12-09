@@ -17,6 +17,10 @@ import { backendSuffix } from './utils.mjs';
 // Versions whose branch name (non-alphanumerics replaced by '-') is unambiguous; the
 // release tooling only publishes these.
 const VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$/;
+// The parts of an alias spec that name its branch (major, and minor for ~). The spec comes
+// from the request path and becomes part of an aem.live hostname, so anything else is
+// refused before any lookup (seen: SQL injection probes such as ^20'xor(...)).
+const NUMBER = /^[0-9]+$/;
 const PACKAGES = ['helix-rum-js', 'helix-rum-enhancer'];
 
 // Note we don't check for the fact that an older version could potentially be returned
@@ -39,9 +43,15 @@ export function getReleaseVersion(verstr) {
   switch (prefix) { // prefix
     case '~':
       // ignore micro
+      if (!NUMBER.test(va[0].substring(1)) || !NUMBER.test(va[1])) {
+        return null;
+      }
       return { ver: `${va[0].substring(1)}-${va[1]}-x`, cc: wildcardCC };
     case '^':
       // ignore micro and minor
+      if (!NUMBER.test(va[0].substring(1))) {
+        return null;
+      }
       return { ver: `${va[0].substring(1)}-x`, cc: wildcardCC };
     default:
       if (prefix >= '0' && prefix <= '9') {

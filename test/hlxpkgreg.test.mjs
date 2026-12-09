@@ -84,6 +84,28 @@ describe('Verified Helix package registry', () => {
     assert.equal(getReleaseVersion('^2').cc, 'public, max-age=3600');
     assert.equal(getReleaseVersion('<2.10.5'), null);
     assert.equal(branchFor('2.53.0'), 'release-2-53-0');
+  });
+
+  it('refuses alias specs whose branch parts are not numbers', () => {
+    // Real probes (aem.live logs, December 2026) and other names that aren't versions.
+    [
+      "^20'xor(if(now()=sysdate(),sleep(15),0))xor'z",
+      '^2qe1d669',
+      '^2arbmjvs80w',
+      '^',
+      '^x',
+      '^-1',
+      '^2\\',
+      '~2.x',
+      '~x.1',
+      '~2.1a',
+      '~.1',
+      '~2.',
+    ].forEach((spec) => assert.equal(getReleaseVersion(spec), null, spec));
+    // Only the parts that name the branch are checked; the rest is ignored, as before.
+    assert.equal(getReleaseVersion('^2.x').ver, '2-x');
+    assert.equal(getReleaseVersion('~2.17.x').ver, '2-17-x');
+    assert.equal(getReleaseVersion(' ^2 ').ver, '2-x');
     assert.equal(branchFor('2.4.0-rc.1'), 'release-2-4-0-rc-1');
   });
 
@@ -310,6 +332,8 @@ describe('Verified Helix package registry', () => {
       ['/.rum/@adobe/helix-rum-js/dist/micro.js', 404, 'No version'],
       ['/.rum/@adobe/helix-rum-aaaarrr@2.10.5/src/index.js', 404, 'Unsupported package'],
       ['/.rum/@adobe/helix-rum-enhancer@<2.10.5/src/index.js', 404, 'Unsupported version'],
+      ["/.rum/@adobe/helix-rum-js@^20'xor(if(now()=sysdate(),sleep(15),0))xor'z/dist/micro.js", 404, 'Unsupported version'],
+      ['/.rum/@adobe/helix-rum-js@~2.x/dist/micro.js', 404, 'Unsupported version'],
     ];
     for (const [path, status, error] of cases) {
       // eslint-disable-next-line no-await-in-loop
@@ -317,6 +341,17 @@ describe('Verified Helix package registry', () => {
       assert.equal(resp.status, status, path);
       assert.equal(resp.headers.get('x-error'), error, path);
     }
+  });
+
+  it('sends nothing to aem.live for a malformed alias spec', async () => {
+    const requested = fakeAemLive({});
+    for (const spec of ["^20'xor(if(now()=sysdate(),sleep(15),0))xor'z", '^2arbmjvs80w', '~2.x', '^2%5C']) {
+      // eslint-disable-next-line no-await-in-loop
+      const resp = await respondHelixPkgReg(request(`/.rum/@adobe/helix-rum-js@${spec}/dist/micro.js`, 'rum.hlx.page'));
+      assert.equal(resp.status, 404, spec);
+      assert.equal(resp.headers.get('x-error'), 'Unsupported version', spec);
+    }
+    assert.deepEqual(requested, []);
   });
 
   it('decodes gzip by its magic number, whatever the headers say', async () => {
