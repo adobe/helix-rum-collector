@@ -69,6 +69,7 @@ an explicit update to `sourceTargetValidator.consent` and its tests.
 ### Supported Headers
 
 - `User-Agent`
+- `Sec-CH-UA` (recorded as a brand class only; see below)
 - `Signature-Agent` (self-declared agent classification; see below)
 - `X-Forwarded-Host`
 - `Referer`
@@ -145,3 +146,32 @@ public keys. For ChatGPT, these are at
 `https://chatgpt.com/.well-known/http-message-signatures-directory`, as
 described in [OpenAI's cloud browser allowlisting documentation](https://help.openai.com/en/articles/11845367-chatgpt-works-cloud-browser-allowlisting).
 
+### `Sec-CH-UA` brand class (`ch_ua`)
+
+Chromium-based browsers send the low-entropy `Sec-CH-UA` client hint on every secure
+request, the RUM beacon included, without the site asking for it. The collector
+never stores the header itself: its brands and major versions add fingerprinting
+surface. It stores one derived value in the `ch_ua` field instead:
+
+| `ch_ua` | `Sec-CH-UA` on the RUM request |
+| --- | --- |
+| `none` | absent or empty |
+| `chromium` | `Chromium`, and nothing else but the GREASE brand |
+| `branded` | `Chromium` and any other brand: Google Chrome, Microsoft Edge, Opera, Brave, Samsung Internet, `HeadlessChrome`, … |
+| `other` | present, but not a valid list of strings, or without `Chromium` |
+
+The header is parsed as an RFC 8941 list of strings. Chromium's GREASE brand, any
+brand containing both `Not` and `Brand` (`Not)A;Brand`, `Not_A Brand`, …), is
+ignored. "Branded" means any brand other than `Chromium`, not an allowlist. Headers
+over 1024 characters are not parsed and count as `other`.
+
+The value is recorded on every beacon, whatever its `user_agent` label, and does not
+change that label. `none` does not mean the browser isn't Chromium: a beacon that
+reaches the collector through a proxy that drops the header, or from a page whose
+`Permissions-Policy` disallows `ch-ua`, also arrives without it.
+
+`ch_ua` is only written to the BigQuery log on Fastly (`helix_rum.cluster`). It is
+not in the S3 log, which helix-rum-bundler copies field by field into the bundles,
+nor in the console log of the Cloudflare Worker, which feeds the bundles too. In
+`helix_rum.cluster_cloudflare`, and on rows from before the field existed, `ch_ua`
+is `NULL`, which is distinct from `none`.

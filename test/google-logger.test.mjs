@@ -243,4 +243,27 @@ describe('Test Google Logger', () => {
     const logged = JSON.parse(lastLogMessage);
     assert.equal('q1339', logged.id);
   });
+
+  it('records the Sec-CH-UA brand class, not the header', () => {
+    const cases = [
+      [undefined, 'none'],
+      ['"Chromium";v="131", "Not_A Brand";v="24"', 'chromium'],
+      ['"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"', 'branded'],
+      ['"Chromium', 'other'],
+    ];
+    for (const [secChUa, chUa] of cases) {
+      const headers = new Map();
+      headers.set('user-agent', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
+      if (secChUa) {
+        headers.set('sec-ch-ua', secChUa);
+      }
+      const gl = new GoogleLogger({ headers, url: 'https://www.foo.com/.rum/1' });
+      gl.logRUM({}, 'chua', 100, 'https://www.foo.com/page', undefined, 'top');
+
+      const logged = JSON.parse(lastLogMessage);
+      assert.equal(logged.ch_ua, chUa, secChUa);
+      assert.equal(logged.user_agent, 'desktop:linux:blink');
+      assert(!lastLogMessage[0].includes('Not_A Brand'), lastLogMessage[0]);
+    }
+  });
 });
