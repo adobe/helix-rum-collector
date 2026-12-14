@@ -30,7 +30,16 @@ Without it, collector 3.6.0 sent aem.live millions of uncached lookups a day, mo
 
 Right after a release, a data center whose alias entry expires before Code Sync has finished the new exact branch can keep that branch's `404`, or a manifest of the wrong version, for 5 minutes or an hour, and refuse the new version there meanwhile. The release job's full sync and check normally finish within two minutes of the push.
 
-So a library release reaches the collector within an hour on Cloudflare and two on Fastly. The release job checks that the new release branches are served before it finishes (`release-sync.mjs` in the libraries).
+### Caching verified responses on Fastly
+
+On Fastly the lookups are cache hits, but each request still waited for two lookup round trips and the digest check: with 3.6.0, the median alias request went from 13 to 22 ms (p99 115 to 218 ms). So Fastly also keeps the verified response itself, in Fastly's cache (`SimpleCache`, per POP):
+
+- **Only verified `200`s** are stored; refusals never are. A hit is served only if its bytes still match its `x-rum-integrity` digest, and carries `x-rum-cache: HIT` (a stored response: `MISS`).
+- **For an hour** for an alias (`^2`, `~2.17`), **a day** for an exact version. Specs that resolve to the same branch (`^2`, `^2.10.5`) share an entry.
+- **Keyed by the service version** (`FASTLY_SERVICE_VERSION`), so every deploy starts from an empty cache and a changed approval, such as a revoked legacy digest, applies at once.
+- A cache error falls back to verifying the request. Cloudflare has no such cache; its lookups are cached as described above.
+
+So a library release reaches the collector within an hour on Cloudflare, and within three hours on Fastly (aem.live's 2-hour `max-age` on the lookups plus the hour of the verified entry). The release job checks that the new release branches are served before it finishes (`release-sync.mjs` in the libraries).
 
 `/.rum/web-vitals/dist/web-vitals.iife.js`, which enhancer releases before the bundled CWV plugin load at runtime, is served from `src/vendor/web-vitals.iife.js` of `helix-rum-enhancer@^2`, the pinned copy each enhancer release ships and lists in its manifest. Every other `/.rum/web-vitals` path is a 404.
 

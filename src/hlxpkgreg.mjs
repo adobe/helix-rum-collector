@@ -148,6 +148,70 @@ export const LOOKUP_CACHE = {
 // Fastly's runtime defines CacheOverride; the edge adapter detects Fastly the same way.
 const onFastly = () => typeof globalThis.CacheOverride !== 'undefined';
 
+// How long Fastly keeps a verified response (seconds). An alias as long as Cloudflare keeps
+// its lookups; an exact release's files never change (write-once branches).
+export const VERIFIED_TTL = { alias: 3600, exact: 86400 };
+
+/*
+ * The verified-response cache on Fastly: Fastly's cache (SimpleCache), keyed by the service
+ * version, so every deploy starts from an empty cache and a changed approval (for example a
+ * revoked legacy digest) applies at once. Each request otherwise repeats the lookups (two
+ * round trips) and the digest check. Only verified 200s are stored; a hit is checked against
+ * its stored digest again before it is served. Any cache error falls back to verifying.
+ * Returns { get(key), put(key, bytes, ttl) }, or null where there is no such cache.
+ */
+async function fastlyVerifiedCache() {
+  if (!onFastly()) {
+    return null;
+  }
+  try {
+    const [{ SimpleCache }, { env }] = await Promise.all([
+      import('fastly:cache'),
+      import('fastly:env'),
+    ]);
+    const generation = env('FASTLY_SERVICE_VERSION');
+    if (!generation) {
+      return null;
+    }
+    return {
+      generation,
+      get: async (key) => {
+        const entry = SimpleCache.get(key);
+        return entry ? new Uint8Array(await entry.arrayBuffer()) : null;
+      },
+      put: async (key, bytes, ttl) => {
+        await SimpleCache.getOrSet(key, async () => ({ value: bytes, ttl }));
+      },
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+// A cache entry: one line of JSON (the response headers), a newline, then the body.
+function encodeEntry(headers, bytes) {
+  const head = new TextEncoder().encode(`${JSON.stringify({ headers: [...headers] })}\n`);
+  const entry = new Uint8Array(head.length + bytes.length);
+  entry.set(head);
+  entry.set(bytes, head.length);
+  return entry;
+}
+
+function decodeEntry(entry) {
+  const nl = entry.indexOf(10);
+  if (nl < 0) {
+    return null;
+  }
+  try {
+    const { headers } = JSON.parse(new TextDecoder().decode(entry.subarray(0, nl)));
+    return Array.isArray(headers)
+      ? { headers: new Headers(headers), bytes: entry.subarray(nl + 1) }
+      : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 /**
  * Serves a file of a RUM package from its release branch on aem.live, but only if its
  * decoded bytes match the approved SHA-384 digest for that exact release:
@@ -159,7 +223,7 @@ const onFastly = () => typeof globalThis.CacheOverride !== 'undefined';
  *   releases that predate manifests, from LEGACY_RELEASES, built from verified npm tarballs;
  * - anything unlisted, missing or mismatched is refused. There is no other source.
  */
-export async function respondHelixPkgReg(req) {
+export async function respondHelixPkgReg(req, { cache: given } = {}) {
   const url = new URL(req.url);
   const paths = decodeURI(url.pathname).split('/').slice(3);
 
@@ -180,6 +244,24 @@ export async function respondHelixPkgReg(req) {
   }
 
   const backend = backendSuffix(url.hostname);
+
+  const cache = given === undefined ? await fastlyVerifiedCache() : given;
+  // Specs that resolve the same way share an entry (^2, ^2.10.5 and ^2.x all name release-2-x).
+  const spec = relver.exact ?? relver.ver;
+  const key = cache && `rum-pkg:v1:${cache.generation}:${backend}:${pkgname}@${spec}/${file}`;
+  const cacheable = key && key.length <= 1024;
+  if (cacheable) {
+    try {
+      const hit = decodeEntry(await cache.get(key) ?? new Uint8Array());
+      if (hit && hit.headers.get('x-rum-integrity') === await sha384(hit.bytes)) {
+        hit.headers.set('x-rum-cache', 'HIT');
+        return new Response(hit.bytes, { status: 200, headers: hit.headers });
+      }
+    } catch (e) {
+      console.error('verified cache read failed', e.message);
+    }
+  }
+
   const fetchBranch = (branch, path, init = {}) => fetch(
     new Request(`https://${branch}--${pkgname}--adobe.aem${backend}.live/${path}`),
     { backend: 'hlxpkgreg', ...init },
@@ -258,5 +340,14 @@ export async function respondHelixPkgReg(req) {
   // The body is served decoded; the CDN compresses it again (x-compress-hint).
   headers.delete('content-encoding');
   headers.delete('content-length');
+  if (cacheable) {
+    try {
+      const ttl = relver.exact ? VERIFIED_TTL.exact : VERIFIED_TTL.alias;
+      await cache.put(key, encodeEntry(headers, bytes), ttl);
+    } catch (e) {
+      console.error('verified cache write failed', e.message);
+    }
+    headers.set('x-rum-cache', 'MISS');
+  }
   return new Response(bytes, { status: 200, headers });
 }
