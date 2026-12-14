@@ -328,8 +328,26 @@ export function parseSignatureAgent(header) {
   return [...members.values()].filter((value) => value !== null);
 }
 
+// AgentCore Browser signs with a per-account key directory, so its agent URL can't be
+// listed exactly: `https://<id>.keydirectory.signer.<region>.on.aws`. Anchored, so
+// lookalike hosts such as `<id>.keydirectory.signer.<region>.on.aws.example.com` don't match.
+// Tested against `host`, so a non-default port doesn't match either.
+const AGENTCORE_KEY_DIRECTORY = /^[a-z0-9-]+\.keydirectory\.signer\.[a-z0-9-]+\.on\.aws$/;
+
+function isAgentCoreKeyDirectory(agent) {
+  try {
+    const {
+      protocol, username, password, host,
+    } = new URL(agent);
+    return protocol === 'https:' && !username && !password && AGENTCORE_KEY_DIRECTORY.test(host);
+  } catch {
+    return false;
+  }
+}
+
 // Self-declared Signature-Agent URLs, in order of precedence when a request
 // declares more than one (e.g. an agent driving another operator's browser).
+// Each entry matches an exact agent URL, or an agent URL predicate.
 const SIGNATURE_AGENT_LABELS = [
   ['https://chatgpt.com', 'bot:ai:chatgpt-agent'],
   ['https://muse.ai', 'bot:ai:meta-agent'],
@@ -337,17 +355,25 @@ const SIGNATURE_AGENT_LABELS = [
   // Grok Bot (xAI): the browser inside Grok Bot's computer, when the user turns on
   // "Route traffic through this computer". Grok's default route is unsigned.
   ['https://cursorusercontent.com', 'bot:ai:grok-agent'],
-  // Cloudflare Browser Run (formerly Browser Rendering): customer-driven hosted Chrome
-  // with a configurable, ordinary Chrome UA. Listed last so a named agent driving it wins.
+  // Platforms that host many companies' agents, with configurable, ordinary Chrome UAs.
+  // Listed last so a named agent driving them wins.
+  // Cloudflare Browser Run (formerly Browser Rendering): customer-driven hosted Chrome.
   ['https://web-bot-auth.cloudflare-browser-rendering-085.workers.dev', 'bot:cloudflare-browser'],
+  // Amazon Bedrock AgentCore Browser sessions with Web Bot Auth signing turned on.
+  [isAgentCoreKeyDirectory, 'bot:ai:agentcore-browser'],
 ];
+
+function matchesSignatureAgent(match, agent) {
+  return typeof match === 'function' ? match(agent) : agent === match;
+}
 
 function getSignatureAgentLabel(header) {
   if (typeof header !== 'string' || !header.trim()) {
     return undefined;
   }
   const agents = parseSignatureAgent(header);
-  const known = SIGNATURE_AGENT_LABELS.find(([url]) => agents.includes(url));
+  const known = SIGNATURE_AGENT_LABELS
+    .find(([match]) => agents.some((agent) => matchesSignatureAgent(match, agent)));
   // Signature-Agent is only defined for automated clients; human browsers never send
   // it. Any other non-empty declaration, including unknown or malformed ones, is a bot.
   return known ? known[1] : 'bot';

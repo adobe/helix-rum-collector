@@ -287,6 +287,62 @@ Pellentesque viverra id magna vel varius. Lorem ipsum dolor sit amet, consectetu
     });
   });
 
+  describe('Classifies AgentCore Browser signed sessions by key directory host', () => {
+    const linuxUA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36';
+    const label = (agent) => getMaskedUserAgent(getUserAgentHeaders(linuxUA).set('signature-agent', agent));
+
+    it('matches any account and region', () => {
+      [
+        '"https://a1b2c3d4e5.keydirectory.signer.us-east-1.on.aws"',
+        'sig1="https://0123456789abcdef.keydirectory.signer.eu-central-1.on.aws"',
+        'sig1="https://acct-42.keydirectory.signer.ap-southeast-2.on.aws/"',
+        'sig1="https://acct-42.keydirectory.signer.ap-southeast-2.on.aws:443"',
+        'sig1="HTTPS://ACCT-42.KEYDIRECTORY.SIGNER.AP-SOUTHEAST-2.ON.AWS"',
+        'sig1="https://acct-42.keydirectory.signer.us-west-2.on.aws/.well-known/http-message-signatures-directory"',
+        'agent="https://example.org", browser="https://acct.keydirectory.signer.us-east-1.on.aws"',
+      ].forEach((agent) => assert.equal(label(agent), 'bot:ai:agentcore-browser', agent));
+    });
+
+    it('does not match lookalike hosts, schemes, or paths', () => {
+      [
+        '"https://x.keydirectory.signer.y.on.aws.evil.com"',
+        '"https://x.keydirectory.signer.y.on.aws.evil.com/"',
+        '"https://evil.com/x.keydirectory.signer.y.on.aws"',
+        '"https://evil.com/?u=https://x.keydirectory.signer.y.on.aws"',
+        '"https://x.keydirectory.signer.y.on.aws@evil.com"',
+        '"https://evilx.keydirectory.signer.y.on.aws.com"',
+        '"http://x.keydirectory.signer.y.on.aws"',
+        '"wss://x.keydirectory.signer.y.on.aws"',
+        '"x.keydirectory.signer.y.on.aws"',
+        '"//x.keydirectory.signer.y.on.aws"',
+        '"https://keydirectory.signer.y.on.aws"',
+        '"https://.keydirectory.signer.y.on.aws"',
+        '"https://a.b.keydirectory.signer.y.on.aws"',
+        '"https://x.keydirectory.signer.on.aws"',
+        '"https://x.keydirectory.signer.y.z.on.aws"',
+        '"https://x.keydirectory.signer.y.on.aws.evil"',
+        '"https://x_y.keydirectory.signer.y.on.aws"',
+        '"https://x-keydirectory.signer.y.on.aws"',
+        '"https://x.keydirectory.signer.y.on-aws"',
+        '"https://x.keydirectoryxsignerxy.on.aws"',
+        '"https://x.keydirectory.signer.y.on.aws:8443"',
+        '"https://user@x.keydirectory.signer.y.on.aws"',
+        '"https://:secret@x.keydirectory.signer.y.on.aws"',
+        '"https://x.keydirectory.signer.y.on.aws\\.evil.com"',
+        '"https://[::1]"',
+        'sig1="https://x.keydirectory.signer.y.on.aws";type=directory',
+      ].forEach((agent) => assert.equal(label(agent), 'bot', agent));
+    });
+
+    it('prefers a named agent over the AgentCore Browser it drives', () => {
+      const agentcore = '"https://acct.keydirectory.signer.us-east-1.on.aws"';
+      [
+        [`browser=${agentcore}, agent="https://chatgpt.com"`, 'bot:ai:chatgpt-agent'],
+        [`agent="https://cursorusercontent.com", browser=${agentcore}`, 'bot:ai:grok-agent'],
+      ].forEach(([agent, expected]) => assert.equal(label(agent), expected, agent));
+    });
+  });
+
   it('prefers a named agent over the cloud browser it drives', () => {
     const windowsUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
     const cf = '"https://web-bot-auth.cloudflare-browser-rendering-085.workers.dev"';

@@ -80,7 +80,7 @@ ChatGPT's and Meta's (Muse) cloud browsers can send ordinary Chrome user agents
 values alone do not distinguish them from human browsers, so the collector does
 not fingerprint Chrome versions or platforms to identify an AI agent.
 
-The collector recognizes these exact `Signature-Agent` URLs:
+The collector recognizes these `Signature-Agent` URLs:
 
 | Agent URL | Analytics label |
 | --- | --- |
@@ -89,6 +89,7 @@ The collector recognizes these exact `Signature-Agent` URLs:
 | `https://www.meta.com` | `bot:ai:meta-agent` |
 | `https://cursorusercontent.com` | `bot:ai:grok-agent` |
 | `https://web-bot-auth.cloudflare-browser-rendering-085.workers.dev` | `bot:cloudflare-browser` |
+| `https://<id>.keydirectory.signer.<region>.on.aws` (any account and region) | `bot:ai:agentcore-browser` |
 | any other non-empty value, including malformed ones | `bot` |
 
 Both header forms are accepted: the Structured Fields dictionary that
@@ -105,6 +106,14 @@ Browser Run is labelled separately because its user agent is customer-configurab
 and defaults to an ordinary Chrome user agent, and its `Signature-Agent` header
 cannot be removed by the customer (see
 [Cloudflare's documentation](https://developers.cloudflare.com/browser-run/reference/automatic-request-headers/)).
+Likewise, Amazon Bedrock AgentCore Browser is a platform that hosts many companies'
+agents, not one agent. Its default user agent (`Amazon-Bedrock-AgentCore-Browser`)
+already yields `bot:ai:agentcore-browser`; sessions that set an ordinary Chrome user
+agent and turn on [Web Bot Auth](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/browser-web-bot-auth.html)
+sign with a per-account key directory, so the collector matches its host instead of an
+exact URL: `https`, no credentials or non-default port, and a host of exactly
+`<id>.keydirectory.signer.<region>.on.aws`. Both platforms are matched last, so a named
+agent declared in the same header wins.
 
 Grok Bot (xAI) signs as `https://cursorusercontent.com` only when the user turns on
 "Route traffic through this computer" (see
