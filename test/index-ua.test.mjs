@@ -120,7 +120,10 @@ describe('Test index - ua body field', () => {
     ['"https://muse.ai"', 'bot:ai:meta-agent'],
     ['agent="https://muse.ai", browser="https://browser.example"', 'bot:ai:meta-agent'],
     ['"https://www.meta.com"', 'bot:ai:meta-agent'],
+    ['sig1="https://cursorusercontent.com"', 'bot:ai:grok-agent'],
+    ['sig1="https://shap-user.parallel.ai"', 'bot:ai:parallel-user'],
     ['"https://web-bot-auth.cloudflare-browser-rendering-085.workers.dev"', 'bot:cloudflare-browser'],
+    ['sig1="https://acct.keydirectory.signer.us-east-1.on.aws"', 'bot:ai:agentcore-browser'],
     ['"https://unknown-signer.example"', 'bot'],
   ].forEach(([signatureAgent, expected]) => {
     const windowsUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36';
