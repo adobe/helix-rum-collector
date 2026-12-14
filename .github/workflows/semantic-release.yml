@@ -41,6 +41,7 @@ jobs:
       env:
         IAB_SPIDER_LIST: ${{ secrets.IAB_SPIDER_LIST }}
     - name: Semantic Release
+      id: release
       run: |
         : "${GITHUB_TOKEN:?GitHub Actions must supply its job token}"
         : "${HLX_FASTLY_AUTH:?Configure the production Fastly token}"
@@ -58,3 +59,24 @@ jobs:
         HLX_CLOUDFLARE_ACCOUNT: ${{ secrets.HLX_CLOUDFLARE_ACCOUNT }}
         HLX_CLOUDFLARE_AUTH: ${{ secrets.HLX_CLOUDFLARE_AUTH }}
         IAB_SPIDER_LIST: ${{ secrets.IAB_SPIDER_LIST }}
+    - name: Post-deploy tests against production
+      # semantic-release tags the release before it deploys, so a v* tag on HEAD means this
+      # run deployed (or tried to). Also runs when the release step failed after tagging,
+      # e.g. in the GitHub release upload, because the deploy has happened by then.
+      if: ${{ !cancelled() && steps.release.conclusion != 'skipped' }}
+      env:
+        POSTDEPLOY_TARGET: production
+        IAB_SPIDER_LIST: ${{ secrets.IAB_SPIDER_LIST }}
+      run: |
+        tag=$(git tag --points-at HEAD --list 'v*' | head -1)
+        if [ -z "$tag" ]; then
+          echo 'No release tag on HEAD: nothing was deployed.'
+          exit 0
+        fi
+        echo "Testing the production deploy of $tag"
+        node tools/spider-list.js
+        # Fastly has waited 90s during the deploy; give Cloudflare's rollout a moment too.
+        sleep 30
+        # Caches are cold right after a deploy and a few tests have time limits, so one
+        # retry after a minute before reporting a failure.
+        npm run test-postdeploy || { sleep 60; npm run test-postdeploy; }

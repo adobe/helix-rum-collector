@@ -51,3 +51,20 @@ test('publishing uses the job token and remains explicitly paused by default', (
   assert.ok(text.includes("vars.RELEASE_ENABLED == 'true'"));
   assert.ok(text.includes('contents: write'));
 });
+
+test('the release job tests production after it deploys', () => {
+  const text = readFileSync(new URL('.github/workflows/semantic-release.yml', root), 'utf8');
+  const release = text.indexOf('npm run semantic-release');
+  const step = text.slice(text.indexOf('- name: Post-deploy tests against production'));
+  assert.ok(release > 0 && text.indexOf('- name: Post-deploy tests against production') > release, 'after semantic-release');
+  assert.ok(text.includes('id: release'));
+  // eslint-disable-next-line no-template-curly-in-string -- GitHub workflow syntax.
+  assert.ok(step.includes("if: ${{ !cancelled() && steps.release.conclusion != 'skipped' }}"));
+  assert.ok(step.includes('POSTDEPLOY_TARGET: production'));
+  assert.ok(step.includes("git tag --points-at HEAD --list 'v*'"));
+  assert.ok(step.includes('npm run test-postdeploy'));
+  const pkg = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
+  assert.match(pkg.scripts['test-postdeploy'], /TEST_INTEGRATION=true/);
+  const tests = readFileSync(new URL('test/post-deploy.test.mjs', root), 'utf8');
+  assert.ok(tests.includes("process.env.POSTDEPLOY_TARGET === 'production'"));
+});

@@ -31,7 +31,7 @@ No publisher gets a PR-review or force-push bypass on `main`. The old `adobe-bot
 
 Run the normal lint/Node suites and `actionlint .github/workflows/*` as well. No validation command should reintroduce a publishing token into branch tests.
 
-The release job runs `npm run verify-package-coverage` before it deploys (see [PACKAGE-SERVING.md](PACKAGE-SERVING.md)). It doesn't run the post-deploy tests: after a deploy, run `TEST_INTEGRATION=true npm run test-postdeploy` (without `CI`) against the production domains.
+The release job runs `npm run verify-package-coverage` before it deploys (see [PACKAGE-SERVING.md](PACKAGE-SERVING.md)). After a release it runs the post-deploy tests against the production domains (`POSTDEPLOY_TARGET=production npm run test-postdeploy`), with one retry a minute later because caches are cold right after a deploy. A failure fails the release run; the deploy has happened by then, so fix forward or roll back. Locally, `TEST_INTEGRATION=true npm run test-postdeploy` without `CI` runs the same tests.
 
 ## Collector environments
 
