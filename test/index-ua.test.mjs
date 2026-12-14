@@ -120,6 +120,7 @@ describe('Test index - ua body field', () => {
     ['"https://muse.ai"', 'bot:ai:meta-agent'],
     ['agent="https://muse.ai", browser="https://browser.example"', 'bot:ai:meta-agent'],
     ['"https://www.meta.com"', 'bot:ai:meta-agent'],
+    ['sig1="https://cursorusercontent.com"', 'bot:ai:grok-agent'],
     ['"https://web-bot-auth.cloudflare-browser-rendering-085.workers.dev"', 'bot:cloudflare-browser'],
     ['"https://unknown-signer.example"', 'bot'],
   ].forEach(([signatureAgent, expected]) => {

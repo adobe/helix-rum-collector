@@ -334,6 +334,9 @@ const SIGNATURE_AGENT_LABELS = [
   ['https://chatgpt.com', 'bot:ai:chatgpt-agent'],
   ['https://muse.ai', 'bot:ai:meta-agent'],
   ['https://www.meta.com', 'bot:ai:meta-agent'],
+  // Grok Bot (xAI): the browser inside Grok Bot's computer, when the user turns on
+  // "Route traffic through this computer". Grok's default route is unsigned.
+  ['https://cursorusercontent.com', 'bot:ai:grok-agent'],
   // Cloudflare Browser Run (formerly Browser Rendering): customer-driven hosted Chrome
   // with a configurable, ordinary Chrome UA. Listed last so a named agent driving it wins.
   ['https://web-bot-auth.cloudflare-browser-rendering-085.workers.dev', 'bot:cloudflare-browser'],

@@ -87,6 +87,7 @@ The collector recognizes these exact `Signature-Agent` URLs:
 | `https://chatgpt.com` | `bot:ai:chatgpt-agent` |
 | `https://muse.ai` | `bot:ai:meta-agent` |
 | `https://www.meta.com` | `bot:ai:meta-agent` |
+| `https://cursorusercontent.com` | `bot:ai:grok-agent` |
 | `https://web-bot-auth.cloudflare-browser-rendering-085.workers.dev` | `bot:cloudflare-browser` |
 | any other non-empty value, including malformed ones | `bot` |
 
@@ -104,6 +105,13 @@ Browser Run is labelled separately because its user agent is customer-configurab
 and defaults to an ordinary Chrome user agent, and its `Signature-Agent` header
 cannot be removed by the customer (see
 [Cloudflare's documentation](https://developers.cloudflare.com/browser-run/reference/automatic-request-headers/)).
+
+Grok Bot (xAI) signs as `https://cursorusercontent.com` only when the user turns on
+"Route traffic through this computer" (see
+[Grok's documentation](https://docs.grok.com/grok-bot/private-networks)); the
+requests then come from Grok Bot's browser, an ordinary Chrome on Linux, on the
+user's own connection. Grok's default route is unsigned and stays unlabelled, so
+`bot:ai:grok-agent` counts are a floor, not Grok Bot's full traffic.
 
 This header must reach the collector on the **RUM request**, not just the measured
 page request. It remains available when the beacon's `ua` field overrides the user

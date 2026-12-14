@@ -150,6 +150,7 @@ Pellentesque viverra id magna vel varius. Lorem ipsum dolor sit amet, consectetu
     ['https://chatgpt.com', 'bot:ai:chatgpt-agent'],
     ['https://muse.ai', 'bot:ai:meta-agent'],
     ['https://www.meta.com', 'bot:ai:meta-agent'],
+    ['https://cursorusercontent.com', 'bot:ai:grok-agent'],
     ['https://web-bot-auth.cloudflare-browser-rendering-085.workers.dev', 'bot:cloudflare-browser'],
   ].forEach(([origin, expected]) => {
     describe(`Classifies the self-declared cloud browser ${origin}`, () => {
@@ -292,6 +293,7 @@ Pellentesque viverra id magna vel varius. Lorem ipsum dolor sit amet, consectetu
     [
       [`browser=${cf}, agent="https://chatgpt.com"`, 'bot:ai:chatgpt-agent'],
       [`agent="https://example.org", browser=${cf}`, 'bot:cloudflare-browser'],
+      [`browser=${cf}, agent="https://cursorusercontent.com"`, 'bot:ai:grok-agent'],
     ].forEach(([agent, expected]) => {
       const headers = getUserAgentHeaders(windowsUA).set('signature-agent', agent);
       assert.equal(getMaskedUserAgent(headers), expected, agent);
