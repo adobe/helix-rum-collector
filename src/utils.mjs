@@ -355,6 +355,8 @@ const SIGNATURE_AGENT_LABELS = [
   // Grok Bot (xAI): the browser inside Grok Bot's computer, when the user turns on
   // "Route traffic through this computer". Grok's default route is unsigned.
   ['https://cursorusercontent.com', 'bot:ai:grok-agent'],
+  // Parallel's user-triggered fetcher: fetches pages for an agent's answer, no browser.
+  ['https://shap-user.parallel.ai', 'bot:ai:parallel-user'],
   // Platforms that host many companies' agents, with configurable, ordinary Chrome UAs.
   // Listed last so a named agent driving them wins.
   // Cloudflare Browser Run (formerly Browser Rendering): customer-driven hosted Chrome.

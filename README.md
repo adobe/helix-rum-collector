@@ -88,6 +88,7 @@ The collector recognizes these `Signature-Agent` URLs:
 | `https://muse.ai` | `bot:ai:meta-agent` |
 | `https://www.meta.com` | `bot:ai:meta-agent` |
 | `https://cursorusercontent.com` | `bot:ai:grok-agent` |
+| `https://shap-user.parallel.ai` | `bot:ai:parallel-user` |
 | `https://web-bot-auth.cloudflare-browser-rendering-085.workers.dev` | `bot:cloudflare-browser` |
 | `https://<id>.keydirectory.signer.<region>.on.aws` (any account and region) | `bot:ai:agentcore-browser` |
 | any other non-empty value, including malformed ones | `bot` |
@@ -121,6 +122,11 @@ Grok Bot (xAI) signs as `https://cursorusercontent.com` only when the user turns
 requests then come from Grok Bot's browser, an ordinary Chrome on Linux, on the
 user's own connection. Grok's default route is unsigned and stays unlabelled, so
 `bot:ai:grok-agent` counts are a floor, not Grok Bot's full traffic.
+
+Parallel's fetcher signs as `https://shap-user.parallel.ai`. Like the other `-user`
+fetchers (`bot:ai:chatgpt-user`, `bot:ai:mistralai-user`), it fetches pages for an
+agent's answer on a user's request and runs no browser session, so it is labelled
+`bot:ai:parallel-user` to keep it apart from unknown signers.
 
 This header must reach the collector on the **RUM request**, not just the measured
 page request. It remains available when the beacon's `ua` field overrides the user

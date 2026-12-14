@@ -151,6 +151,7 @@ Pellentesque viverra id magna vel varius. Lorem ipsum dolor sit amet, consectetu
     ['https://muse.ai', 'bot:ai:meta-agent'],
     ['https://www.meta.com', 'bot:ai:meta-agent'],
     ['https://cursorusercontent.com', 'bot:ai:grok-agent'],
+    ['https://shap-user.parallel.ai', 'bot:ai:parallel-user'],
     ['https://web-bot-auth.cloudflare-browser-rendering-085.workers.dev', 'bot:cloudflare-browser'],
   ].forEach(([origin, expected]) => {
     describe(`Classifies the self-declared cloud browser ${origin}`, () => {
@@ -281,6 +282,8 @@ Pellentesque viverra id magna vel varius. Lorem ipsum dolor sit amet, consectetu
       'sig1="https://ecp.yusercontent.com"',
       '"https://web-bot-auth-crawl.cloudflare-browser-rendering-085.workers.dev"',
       '"https://web-bot-auth.cloudflare-browser-rendering-086.workers.dev"',
+      '"https://parallel.ai"',
+      '"https://shap.parallel.ai"',
     ].forEach((agent) => {
       const headers = getUserAgentHeaders(windowsUA).set('signature-agent', agent);
       assert.equal(getMaskedUserAgent(headers), 'bot', agent);
