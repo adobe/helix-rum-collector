@@ -120,4 +120,16 @@ describe('Test S3 Logger', () => {
     const logged = JSON.parse(lastLogMessage);
     assert.equal('q1339', logged.id);
   });
+
+  it('does not record the Sec-CH-UA brand class, which helix-rum-bundler would copy into bundles', () => {
+    const headers = new Map();
+    headers.set('sec-ch-ua', '"Chromium";v="131", "Not_A Brand";v="24"');
+    const cl = new S3Logger({ headers, url: 'https://www.foo.com/.rum/1' });
+    cl.logRUM({}, 'chua', 100, 'https://www.foo.com/page', undefined, 'top');
+
+    const logged = JSON.parse(lastLogMessage);
+    assert.equal(logged.id, 'chua');
+    assert(!('ch_ua' in logged));
+    assert(!lastLogMessage[0].includes('Chromium'), lastLogMessage[0]);
+  });
 });

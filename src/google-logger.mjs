@@ -9,6 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
+import { getSecChUaClass } from './client-hints.mjs';
 import { Logger } from './logger.mjs';
 import {
   bloatControl,
@@ -72,6 +73,10 @@ export class GoogleLogger {
       // never from an unrelated fallback.
       hostname: getHostname(pageUrl),
       url: cleanurl(data.url),
+      // Brand class of the Sec-CH-UA client hint, never the raw header (see
+      // client-hints.mjs). BigQuery only: the S3 logs feed helix-rum-bundler, which
+      // would copy any extra field into every event of every bundle.
+      ch_ua: getSecChUaClass(this.req.headers.get('sec-ch-ua')),
     };
 
     this.clusterlogger.log(bloatControl(clusterdata));

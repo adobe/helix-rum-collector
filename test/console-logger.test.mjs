@@ -103,4 +103,17 @@ describe('Test Console Logger', () => {
     const ld = JSON.parse(logged[0]);
     assert.equal(ld.url, 'https://www.acme.com/page');
   });
+
+  it('does not record the Sec-CH-UA brand class, which helix-rum-bundler would copy into bundles', () => {
+    const headers = new Map();
+    headers.set('sec-ch-ua', '"Chromium";v="131", "Not_A Brand";v="24"');
+    const logged = [];
+    const cl = new ConsoleLogger({ headers, url: 'https://www.foo.com/.rum/1' }, { log: (msg) => logged.push(msg) });
+    cl.logRUM({}, 'chua', 100, 'https://www.foo.com/page', undefined, 'top');
+
+    assert.equal(logged.length, 1);
+    assert.equal(JSON.parse(logged[0]).id, 'chua');
+    assert(!('ch_ua' in JSON.parse(logged[0])));
+    assert(!logged[0].includes('Chromium'), logged[0]);
+  });
 });
