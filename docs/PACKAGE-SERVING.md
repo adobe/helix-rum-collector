@@ -32,9 +32,9 @@ Right after a release, a data center whose alias entry expires before Code Sync 
 
 ### Caching verified responses on Fastly
 
-On Fastly the lookups are cache hits, but each request still waited for two lookup round trips and the digest check: with 3.6.0, the median alias request went from 13 to 22 ms (p99 115 to 218 ms). So Fastly also keeps the verified response itself, in Fastly's cache (`SimpleCache`, per POP):
+On Fastly the lookups are cache hits, but each request still waited for two lookup round trips and the digest check: with 3.6.0, the median alias request went from 13 to 22 ms (p99 115 to 218 ms). So Fastly also keeps the verified response itself, in Fastly's cache (`CoreCache`, per POP):
 
-- **Only verified `200`s** are stored; refusals never are. A hit is served only if its bytes still match its `x-rum-integrity` digest, and carries `x-rum-cache: HIT` (a stored response: `MISS`).
+- **Only verified `200`s** are stored; refusals never are. A hit is served only if its bytes still match its `x-rum-integrity` digest, and carries `x-rum-cache: HIT` (a stored response: `MISS`). An entry that fails that check is verified again and overwritten: `CoreCache.insert` replaces an existing item (`SimpleCache.getOrSet` would keep it until it expires).
 - **For an hour** for an alias (`^2`, `~2.17`), **a day** for an exact version. Specs that resolve to the same branch (`^2`, `^2.10.5`) share an entry.
 - **Keyed by the service version** (`FASTLY_SERVICE_VERSION`), so every deploy starts from an empty cache and a changed approval, such as a revoked legacy digest, applies at once.
 - A cache error falls back to verifying the request. Cloudflare has no such cache; its lookups are cached as described above.

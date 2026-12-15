@@ -152,37 +152,48 @@ const onFastly = () => typeof globalThis.CacheOverride !== 'undefined';
 // its lookups; an exact release's files never change (write-once branches).
 export const VERIFIED_TTL = { alias: 3600, exact: 86400 };
 
-/*
- * The verified-response cache on Fastly: Fastly's cache (SimpleCache), keyed by the service
- * version, so every deploy starts from an empty cache and a changed approval (for example a
- * revoked legacy digest) applies at once. Each request otherwise repeats the lookups (two
- * round trips) and the digest check. Only verified 200s are stored; a hit is checked against
- * its stored digest again before it is served. Any cache error falls back to verifying.
- * Returns { get(key), put(key, bytes, ttl) }, or null where there is no such cache.
+/**
+ * The verified-response cache on Fastly, over Fastly's CoreCache (per POP). Keyed by the
+ * service version, so every deploy starts from an empty cache and a changed approval (for
+ * example a revoked legacy digest) applies at once. Each request otherwise repeats the
+ * lookups (two round trips) and the digest check. Only verified 200s are stored; a hit is
+ * checked against its stored digest again before it is served. `put` overwrites: CoreCache's
+ * insert replaces an existing item, so an entry that failed that check is replaced by the
+ * next verified response (SimpleCache.getOrSet would keep it until it expires).
  */
-async function fastlyVerifiedCache() {
+export function coreCacheAdapter(CoreCache, generation) {
+  return {
+    generation,
+    get: async (key) => {
+      const entry = CoreCache.lookup(key);
+      if (!entry) {
+        return null;
+      }
+      try {
+        return new Uint8Array(await new Response(entry.body()).arrayBuffer());
+      } finally {
+        entry.close();
+      }
+    },
+    put: async (key, bytes, ttl) => {
+      const writer = CoreCache.insert(key, { maxAge: ttl * 1000, length: bytes.length });
+      writer.append(bytes);
+      writer.close();
+    },
+  };
+}
+
+const loadFastly = () => Promise.all([import('fastly:cache'), import('fastly:env')]);
+
+// The cache on Fastly, or null elsewhere (Cloudflare, Node) and when it can't be loaded.
+export async function fastlyVerifiedCache(load = loadFastly) {
   if (!onFastly()) {
     return null;
   }
   try {
-    const [{ SimpleCache }, { env }] = await Promise.all([
-      import('fastly:cache'),
-      import('fastly:env'),
-    ]);
+    const [{ CoreCache }, { env }] = await load();
     const generation = env('FASTLY_SERVICE_VERSION');
-    if (!generation) {
-      return null;
-    }
-    return {
-      generation,
-      get: async (key) => {
-        const entry = SimpleCache.get(key);
-        return entry ? new Uint8Array(await entry.arrayBuffer()) : null;
-      },
-      put: async (key, bytes, ttl) => {
-        await SimpleCache.getOrSet(key, async () => ({ value: bytes, ttl }));
-      },
-    };
+    return generation ? coreCacheAdapter(CoreCache, generation) : null;
   } catch (e) {
     return null;
   }
