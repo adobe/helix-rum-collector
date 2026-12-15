@@ -16,7 +16,8 @@ import { createHash } from 'crypto';
 import { gzipSync } from 'zlib';
 import { afterEach, describe, it } from 'node:test';
 import {
-  LOOKUP_CACHE, branchFor, decodeBody, getReleaseVersion, respondHelixPkgReg,
+  LOOKUP_CACHE, VERIFIED_TTL, branchFor, coreCacheAdapter, decodeBody, fastlyVerifiedCache,
+  getReleaseVersion, respondHelixPkgReg,
 } from '../src/hlxpkgreg.mjs';
 import { LEGACY_RELEASES } from '../src/legacy-releases.mjs';
 
@@ -198,6 +199,231 @@ describe('Verified Helix package registry', () => {
     [301, 304].forEach((s) => assert.equal(ttl(s), undefined, s));
     [400, 404, 405, 410, 414, 451, 499].forEach((s) => assert.equal(ttl(s), 300, s));
     [401, 402, 403, 408, 429, 500, 502, 503, 599].forEach((s) => assert.equal(ttl(s), -1, s));
+  });
+
+  describe('verified-response cache (Fastly)', () => {
+    // An in-memory stand-in for coreCacheAdapter (the adapter around Fastly's CoreCache).
+    const memoryCache = (generation = '195') => {
+      const entries = new Map();
+      const puts = [];
+      return {
+        generation,
+        entries,
+        puts,
+        get: async (key) => entries.get(key) ?? null,
+        put: async (key, bytes, ttl) => {
+          puts.push({ key, ttl });
+          entries.set(key, bytes);
+        },
+      };
+    };
+    const enhancer = () => {
+      const js = '// enhancer 2.53.3\n';
+      const manifest = manifestFor('helix-rum-enhancer', '2.53.3', { 'src/index.js': js });
+      const requested = fakeAemLive({
+        'release-2-x--helix-rum-enhancer': { 'release-manifest.json': manifest, 'package.json': '{"version":"2.53.3"}' },
+        'release-2-53-3--helix-rum-enhancer': { 'release-manifest.json': manifest, 'src/index.js': js },
+      });
+      return { js, requested };
+    };
+
+    it('serves a repeated request from the cache, without any lookup', async () => {
+      const { js, requested } = enhancer();
+      const cache = memoryCache();
+      const path = '/.rum/@adobe/helix-rum-enhancer@%5E2/src/index.js';
+      const first = await respondHelixPkgReg(request(path, 'rum.hlx.page'), { cache });
+      assert.equal(first.status, 200);
+      assert.equal(first.headers.get('x-rum-cache'), 'MISS');
+      assert.equal(await first.text(), js);
+      assert.equal(requested.length, 4);
+      assert.deepEqual(cache.puts, [{ key: 'rum-pkg:v1:195::helix-rum-enhancer@2-x/src/index.js', ttl: VERIFIED_TTL.alias }]);
+
+      requested.length = 0;
+      // ^2.10.5 resolves through the same alias, so it shares the entry.
+      const second = await respondHelixPkgReg(request('/.rum/@adobe/helix-rum-enhancer@%5E2.10.5/src/index.js', 'rum.hlx.page'), { cache });
+      assert.equal(second.status, 200);
+      assert.equal(second.headers.get('x-rum-cache'), 'HIT');
+      assert.equal(await second.text(), js);
+      assert.deepEqual(requested, []);
+      ['x-rum-release', 'x-rum-integrity', 'x-rum-trace', 'cache-control', 'access-control-allow-origin', 'x-frame-options']
+        .forEach((h) => assert.equal(second.headers.get(h), first.headers.get(h), h));
+      assert.equal(second.headers.get('x-rum-release'), '2.53.3');
+    });
+
+    it('keeps exact releases for a day, aliases for an hour, per backend and deploy', async () => {
+      const js = '// rum-js 2.18.0\n';
+      fakeAemLive({
+        'release-2-18-0--helix-rum-js': {
+          'release-manifest.json': manifestFor('helix-rum-js', '2.18.0', { 'dist/micro.js': js }),
+          'dist/micro.js': js,
+        },
+      });
+      const cache = memoryCache('196');
+      await respondHelixPkgReg(request('/.rum/@adobe/helix-rum-js@2.18.0/dist/micro.js', 'rum.hlx-cloudflare.page'), { cache });
+      assert.deepEqual(cache.puts, [{ key: 'rum-pkg:v1:196:-cloudflare:helix-rum-js@2.18.0/dist/micro.js', ttl: VERIFIED_TTL.exact }]);
+      assert.deepEqual(VERIFIED_TTL, { alias: 3600, exact: 86400 });
+    });
+
+    it('never stores a refusal', async () => {
+      fakeAemLive({
+        'release-2-18-0--helix-rum-js': {
+          'release-manifest.json': manifestFor('helix-rum-js', '2.18.0', { 'dist/micro.js': 'approved' }),
+          'dist/micro.js': 'tampered',
+        },
+      });
+      const cache = memoryCache();
+      for (const path of ['/.rum/@adobe/helix-rum-js@2.18.0/dist/micro.js', '/.rum/@adobe/helix-rum-js@2.18.0/dist/extra.js', '/.rum/@adobe/helix-rum-js@^9/dist/micro.js']) {
+        // eslint-disable-next-line no-await-in-loop
+        const resp = await respondHelixPkgReg(request(path), { cache });
+        assert.notEqual(resp.status, 200, path);
+        assert.equal(resp.headers.get('x-rum-cache'), null, path);
+      }
+      assert.deepEqual(cache.puts, []);
+    });
+
+    // A stand-in for Fastly's CoreCache, as documented: insert() unconditionally overwrites,
+    // lookup() returns an entry whose body() is a stream and that must be closed.
+    const fakeCoreCache = () => {
+      const items = new Map();
+      const log = [];
+      return {
+        items,
+        log,
+        lookup: (key) => {
+          const item = items.get(key);
+          if (!item) {
+            return null;
+          }
+          let closed = false;
+          log.push(`lookup ${key}`);
+          return {
+            body: () => new Response(item.bytes).body,
+            close: () => {
+              assert.ok(!closed, 'closed twice');
+              closed = true;
+              log.push(`close ${key}`);
+            },
+          };
+        },
+        insert: (key, options) => {
+          const chunks = [];
+          return {
+            append: (data) => chunks.push(Buffer.from(data)),
+            close: () => {
+              const bytes = Buffer.concat(chunks);
+              assert.equal(bytes.length, options.length);
+              items.set(key, { bytes, options });
+              log.push(`insert ${key} ${options.maxAge}`);
+            },
+          };
+        },
+      };
+    };
+
+    it('stores and reads entries through CoreCache, overwriting on put', async () => {
+      const core = fakeCoreCache();
+      const cache = coreCacheAdapter(core, '197');
+      assert.equal(cache.generation, '197');
+      assert.equal(await cache.get('k'), null);
+      await cache.put('k', new TextEncoder().encode('first'), 3600);
+      await cache.put('k', new TextEncoder().encode('second'), 60);
+      assert.equal(new TextDecoder().decode(await cache.get('k')), 'second');
+      assert.deepEqual(core.log, ['insert k 3600000', 'insert k 60000', 'lookup k', 'close k']);
+      assert.deepEqual(core.items.get('k').options, { maxAge: 60000, length: 6 });
+    });
+
+    it('loads CoreCache and the service version only on Fastly', async () => {
+      const core = fakeCoreCache();
+      const load = async () => [{ CoreCache: core }, { env: (name) => (name === 'FASTLY_SERVICE_VERSION' ? '198' : '') }];
+      assert.equal(await fastlyVerifiedCache(load), null);
+      globalThis.CacheOverride = function CacheOverride() {};
+      try {
+        assert.equal((await fastlyVerifiedCache(load)).generation, '198');
+        assert.equal(await fastlyVerifiedCache(async () => [{ CoreCache: core }, { env: () => '' }]), null);
+        const missing = async () => {
+          throw new Error('no fastly:cache');
+        };
+        assert.equal(await fastlyVerifiedCache(missing), null);
+      } finally {
+        delete globalThis.CacheOverride;
+      }
+    });
+
+    it('replaces an entry that fails its digest check, as Fastly stores it', async () => {
+      const { js, requested } = enhancer();
+      const core = fakeCoreCache();
+      const cache = coreCacheAdapter(core, '195');
+      const path = '/.rum/@adobe/helix-rum-enhancer@%5E2/src/index.js';
+      const key = 'rum-pkg:v1:195::helix-rum-enhancer@2-x/src/index.js';
+      assert.equal((await respondHelixPkgReg(request(path, 'rum.hlx.page'), { cache })).headers.get('x-rum-cache'), 'MISS');
+      const good = core.items.get(key).bytes;
+      const bad = Buffer.from(good);
+      bad[bad.length - 2] = bad[bad.length - 2] === 65 ? 66 : 65;
+      core.items.set(key, { ...core.items.get(key), bytes: bad });
+      requested.length = 0;
+      const repaired = await respondHelixPkgReg(request(path, 'rum.hlx.page'), { cache });
+      assert.equal(repaired.headers.get('x-rum-cache'), 'MISS');
+      assert.equal(await repaired.text(), js);
+      assert.equal(requested.length, 4);
+      assert.deepEqual(core.items.get(key).bytes, good);
+      requested.length = 0;
+      const hit = await respondHelixPkgReg(request(path, 'rum.hlx.page'), { cache });
+      assert.equal(hit.headers.get('x-rum-cache'), 'HIT');
+      assert.deepEqual(requested, []);
+    });
+
+    it('verifies again when an entry does not match its digest or is unreadable', async () => {
+      const { js, requested } = enhancer();
+      const cache = memoryCache();
+      const path = '/.rum/@adobe/helix-rum-enhancer@%5E2/src/index.js';
+      await respondHelixPkgReg(request(path, 'rum.hlx.page'), { cache });
+      const [{ key }] = cache.puts;
+      const entry = cache.entries.get(key);
+      const tampered = entry.slice();
+      // Change one byte of the body.
+      tampered[tampered.length - 2] = tampered[tampered.length - 2] === 65 ? 66 : 65;
+      const unreadable = ['no header line', '{"headers":1}\nx', 'not json\nx'].map((t) => new TextEncoder().encode(t));
+      for (const bad of [tampered, ...unreadable]) {
+        cache.entries.set(key, bad);
+        requested.length = 0;
+        // eslint-disable-next-line no-await-in-loop
+        const resp = await respondHelixPkgReg(request(path, 'rum.hlx.page'), { cache });
+        assert.equal(resp.headers.get('x-rum-cache'), 'MISS');
+        // eslint-disable-next-line no-await-in-loop
+        assert.equal(await resp.text(), js);
+        assert.equal(requested.length, 4);
+        assert.deepEqual(cache.entries.get(key), entry);
+      }
+    });
+
+    it('serves verified when the cache fails', async () => {
+      const { js } = enhancer();
+      const broken = {
+        generation: '195',
+        get: async () => { throw new Error('cache down'); },
+        put: async () => { throw new Error('cache down'); },
+      };
+      const resp = await respondHelixPkgReg(request('/.rum/@adobe/helix-rum-enhancer@%5E2/src/index.js', 'rum.hlx.page'), { cache: broken });
+      assert.equal(resp.status, 200);
+      assert.equal(await resp.text(), js);
+    });
+
+    it('uses no cache off Fastly, or where fastly:cache cannot be loaded', async () => {
+      const { js } = enhancer();
+      const path = '/.rum/@adobe/helix-rum-enhancer@%5E2/src/index.js';
+      const off = await respondHelixPkgReg(request(path, 'rum.hlx.page'));
+      assert.equal(off.headers.get('x-rum-cache'), null);
+      globalThis.CacheOverride = function CacheOverride() {};
+      try {
+        // Node has no fastly:cache module, as Fastly's runtime would.
+        const on = await respondHelixPkgReg(request(path, 'rum.hlx.page'));
+        assert.equal(on.status, 200);
+        assert.equal(on.headers.get('x-rum-cache'), null);
+        assert.equal(await on.text(), js);
+      } finally {
+        delete globalThis.CacheOverride;
+      }
+    });
   });
 
   it('leaves the lookups on Fastly as they were', async () => {

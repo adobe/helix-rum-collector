@@ -31,7 +31,10 @@
     "fastlyGateway": "deploy-test.anywhere.run",
     "package": {
       "name": "helix3"
-    }
+    },
+    "edgeExternals": [
+      "fastly:cache"
+    ]
   },
   "mocha": {
     "reporter": "mocha-multi-reporters",
