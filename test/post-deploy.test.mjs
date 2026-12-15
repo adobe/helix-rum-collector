@@ -14,8 +14,14 @@ import assert from 'assert';
 import { describe, it } from 'node:test';
 import { BACKENDS, backendSuffix } from '../src/utils.mjs';
 
+// The production domains, unless running in CI (deploy-ci.yml tests the CI deployment). The
+// release job sets POSTDEPLOY_TARGET=production to test production from CI.
+const production = process.env.POSTDEPLOY_TARGET
+  ? process.env.POSTDEPLOY_TARGET === 'production'
+  : !process.env.CI;
+
 BACKENDS.forEach((env) => {
-  const domain = !process.env.CI ? env.proddomain : env.cidomain;
+  const domain = production ? env.proddomain : env.cidomain;
   // x-rum-trace names the aem.live host the package files came from.
   const trace = `hlx${backendSuffix(domain)}`;
   describe(`Helix RUM Collector Post-Deploy Validation on ${env.provider}`, () => {
