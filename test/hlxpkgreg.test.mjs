@@ -202,7 +202,7 @@ describe('Verified Helix package registry', () => {
   });
 
   describe('verified-response cache (Fastly)', () => {
-    // An in-memory stand-in for the adapter around Fastly's SimpleCache.
+    // An in-memory stand-in for coreCacheAdapter (the adapter around Fastly's CoreCache).
     const memoryCache = (generation = '195') => {
       const entries = new Map();
       const puts = [];
