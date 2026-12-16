@@ -27,11 +27,12 @@ import { pathToFileURL } from 'node:url';
 
 export const TARGETS = ['c@e', 'cloudflare'];
 
-// What each target needs from the environment; the defaults are the production service
-// and worker, as in the previous deploy script.
+// What each target needs from the environment (hedy's own ready() checks); the defaults are
+// the production service and worker, as in the previous deploy script. The Cloudflare email
+// is optional with an API token, so it's passed only when set.
 const REQUIRED = {
   'c@e': ['HLX_FASTLY_AUTH'],
-  cloudflare: ['HLX_CLOUDFLARE_EMAIL', 'HLX_CLOUDFLARE_ACCOUNT', 'HLX_CLOUDFLARE_AUTH'],
+  cloudflare: ['HLX_CLOUDFLARE_ACCOUNT', 'HLX_CLOUDFLARE_AUTH'],
 };
 
 export function hedyArgs(target, env) {
@@ -40,13 +41,23 @@ export function hedyArgs(target, env) {
     throw new Error(`deploy: ${target} needs ${missing.join(', ')}`);
   }
   const name = ['--name', env.HLX_CLOUDFLARE_NAME || 'helix-rum-collector-prod'];
+  const email = env.HLX_CLOUDFLARE_EMAIL ? ['--cloudflare-email', env.HLX_CLOUDFLARE_EMAIL] : [];
   const credentials = target === 'c@e'
     ? ['--fastly-auth', env.HLX_FASTLY_AUTH, '--compute-service-id', env.HLX_FASTLY_SVC || '5Qir8H8bLeaRuldIp9TWq4']
-    : ['--cloudflare-email', env.HLX_CLOUDFLARE_EMAIL, '--cloudflare-account-id', env.HLX_CLOUDFLARE_ACCOUNT, '--cloudflare-auth', env.HLX_CLOUDFLARE_AUTH];
+    : [...email, '--cloudflare-account-id', env.HLX_CLOUDFLARE_ACCOUNT, '--cloudflare-auth', env.HLX_CLOUDFLARE_AUTH];
   return ['--build', '--verbose', '--deploy', '--target', target, ...credentials, ...name];
 }
 
-const runHedy = (args, env) => spawnSync('hedy', args, { stdio: 'inherit', env }).status;
+// The exit code, or why there is none: hedy couldn't be started, or was killed by a signal.
+export function outcome({ status, signal, error }) {
+  if (error) {
+    return `could not run hedy: ${error.message}`;
+  }
+  return status === null ? `killed by ${signal}` : status;
+}
+
+const runHedy = (args, env) => outcome(spawnSync('hedy', args, { stdio: 'inherit', env }));
+const describe = (result) => (typeof result === 'number' ? `exit ${result}` : result);
 
 export async function deploy({
   env = process.env,
@@ -68,9 +79,9 @@ export async function deploy({
         break;
       }
       if (attempt >= attempts) {
-        throw new Error(`deploy: ${target} failed ${attempts} times (exit ${status})${target === 'cloudflare' ? '; Fastly is already on this release' : ''}`);
+        throw new Error(`deploy: ${target} failed ${attempts} times (${describe(status)})${target === 'cloudflare' ? '; Fastly is already on this release' : ''}`);
       }
-      log(`deploy: ${target} failed (exit ${status}), retrying in ${retryDelayMs / 1000}s`);
+      log(`deploy: ${target} failed (${describe(status)}), retrying in ${retryDelayMs / 1000}s`);
       // eslint-disable-next-line no-await-in-loop
       await sleep(retryDelayMs);
     }

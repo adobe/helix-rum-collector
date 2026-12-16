@@ -12,7 +12,9 @@
 import assert from 'assert';
 import { readFileSync } from 'fs';
 import { describe, it } from 'node:test';
-import { TARGETS, deploy, hedyArgs } from '../tools/deploy.mjs';
+import {
+  TARGETS, deploy, hedyArgs, outcome,
+} from '../tools/deploy.mjs';
 
 const env = {
   HLX_FASTLY_AUTH: 'fastly-secret',
@@ -60,6 +62,10 @@ describe('deploy (tools/deploy.mjs)', () => {
       '--cloudflare-email', 'deploy@example.com', '--cloudflare-account-id', 'cf-account',
       '--cloudflare-auth', 'cloudflare-secret', '--name', 'helix-rum-collector-prod',
     ]);
+    // The email is optional with an API token: omitted when unset.
+    const noEmail = hedyArgs('cloudflare', { ...env, HLX_CLOUDFLARE_EMAIL: '' });
+    assert.ok(!noEmail.includes('--cloudflare-email'));
+    assert.equal(noEmail[noEmail.indexOf('--cloudflare-auth') + 1], 'cloudflare-secret');
     // deploy-ci.yml's CI service and worker.
     const ci = hedyArgs('c@e', { ...env, HLX_FASTLY_SVC: 'ci-service', HLX_CLOUDFLARE_NAME: 'helix-rum-collector-ci' });
     assert.equal(ci[ci.indexOf('--compute-service-id') + 1], 'ci-service');
@@ -88,6 +94,16 @@ describe('deploy (tools/deploy.mjs)', () => {
     const fastly = world({ 'c@e': [1, 1], cloudflare: [0] });
     await assert.rejects(deploy(fastly.options), /c@e failed 2 times \(exit 1\)$/);
     assert.deepEqual(fastly.runs, ['c@e', 'c@e']);
+  });
+
+  it('says why hedy has no exit code: not started, or killed', async () => {
+    assert.equal(outcome({ status: 0, signal: null }), 0);
+    assert.equal(outcome({ status: 2, signal: null }), 2);
+    assert.equal(outcome({ status: null, signal: 'SIGKILL' }), 'killed by SIGKILL');
+    assert.equal(outcome({ status: null, signal: null, error: new Error('spawnSync hedy ENOENT') }), 'could not run hedy: spawnSync hedy ENOENT');
+    const w = world({ 'c@e': ['killed by SIGTERM', 'could not run hedy: spawnSync hedy ENOENT'], cloudflare: [] });
+    await assert.rejects(deploy(w.options), /c@e failed 2 times \(could not run hedy: spawnSync hedy ENOENT\)$/);
+    assert.ok(w.logs.includes('deploy: c@e failed (killed by SIGTERM), retrying in 30s'), w.logs.join('\n'));
   });
 
   it('checks every target\'s environment before deploying any, and never logs credentials', async () => {
