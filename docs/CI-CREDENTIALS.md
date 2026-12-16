@@ -2,7 +2,7 @@
 
 ## Selected authorization model
 
-- The collector isn't published to npm (`npmPublish: false`). A release deploys the edge bundle to Fastly and Cloudflare (`npm run deploy` in semantic-release's publish step).
+- The collector isn't published to npm (`npmPublish: false`). A release deploys the edge bundle to Fastly and Cloudflare (`npm run deploy` in semantic-release's publish step, which runs `tools/deploy.mjs`: one hedy run per target, Fastly first, each retried once after 30 seconds).
 - GitHub release and tag bookkeeping uses the job's short-lived `github.token` / `GITHUB_TOKEN`, not `adobe-bot`, a PAT, a custom App key or `RELEASE_GITHUB_TOKEN`.
 - Build/test jobs default to read-only repository access. Only the release job requests the write permissions needed for tags and GitHub releases. Metadata helpers retain their explicit, narrower permissions.
 - Provider credentials belong in the protected environment of the job that uses them, never in repository or organization secrets that branch CI can read.
