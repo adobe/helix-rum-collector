@@ -45,6 +45,19 @@ describe('Pre-deploy package coverage guard', () => {
     });
   });
 
+  it('keeps the alias-requested files in tools/alias-requests.json, for the libraries too', () => {
+    const json = JSON.parse(readFileSync(new URL('../tools/alias-requests.json', import.meta.url), 'utf8'));
+    assert.deepEqual(ALIAS_REQUESTS, json);
+    // The libraries read it from main: package -> alias spec -> repository-relative paths.
+    assert.deepEqual(Object.keys(json).sort(), ['helix-rum-enhancer', 'helix-rum-js']);
+    Object.values(json).forEach((specs) => Object.entries(specs).forEach(([spec, files]) => {
+      assert.match(spec, /^(\^[0-9]+|~[0-9]+\.[0-9]+)$/, spec);
+      assert.ok(files.length > 0, spec);
+      files.forEach((file) => assert.match(file, /^(dist|src)\/[A-Za-z0-9/._-]+\.js$/, file));
+    }));
+    assert.ok(json['helix-rum-enhancer']['^2'].includes('src/vendor/web-vitals.iife.js'));
+  });
+
   it('reports every request that would not be served', async () => {
     const respond = async ({ url }) => (url.endsWith('/bad.js')
       ? new Response('no', { status: 502, headers: { 'x-error': 'Integrity check failed' } })
