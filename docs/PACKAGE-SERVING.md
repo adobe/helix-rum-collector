@@ -51,7 +51,7 @@ So a library release reaches the collector within an hour on Cloudflare, and wit
 
 Because nothing falls back, the release job runs `npm run verify-package-coverage` before `semantic-release` deploys. `tools/verify-package-coverage.mjs` replays every package request that carries real traffic through this handler, against the live release branches, for both production domains: `rum.hlx.page` (reads aem.live) and `rum.hlx-cloudflare.page` (reads aem-cloudflare.live):
 
-- the alias requests in `ALIAS_REQUESTS` (`^2` and `^1` for both packages, including every enhancer plugin and the vendored web-vitals source);
+- the alias requests in `tools/alias-requests.json` (`^2` and `^1` for both packages, including every enhancer plugin and the vendored web-vitals source). The libraries' release jobs read the same file from `main` and don't move an alias to a release that lacks one of its files;
 - every approved file of every release in `src/legacy-releases.mjs`, at its exact version.
 
 If any of them would not be served verified, the deploy stops and the failing URLs are listed. A request that fails with a network error (the fetch to aem.live throws) is retried twice, 2 and 4 seconds later; only a response counts as a refusal. Before the first deploy this requires rum-enhancer 2.53.0 (vendored web-vitals and all plugins on `release-2-x`) and the backfills, including the exact `release-1-9-0` / `release-1-23-1` branches that `^1` resolves to. Run it locally any time with `npm run verify-package-coverage`.

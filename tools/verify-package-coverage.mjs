@@ -22,24 +22,12 @@ import { pathToFileURL } from 'node:url';
 import { respondHelixPkgReg } from '../src/hlxpkgreg.mjs';
 import { LEGACY_RELEASES } from '../src/legacy-releases.mjs';
 import { BACKENDS } from '../src/utils.mjs';
+import aliasRequests from './alias-requests.json' with { type: 'json' };
 
-// Files that loaders request through aliases (rum.hlx.page logs, November 2026).
-export const ALIAS_REQUESTS = {
-  'helix-rum-js': {
-    '^2': ['dist/rum-standalone.js', 'dist/micro.js', 'dist/rum-standalone-404.js'],
-    '^1': ['src/index.js'],
-  },
-  'helix-rum-enhancer': {
-    '^2': [
-      'src/index.js',
-      ...['a11y', 'cwv', 'form', 'martech', 'onetrust', 'redirect', 'softnav', 'trustarc',
-        'usercentrics', 'video', 'webcomponent'].map((p) => `src/plugins/${p}.js`),
-      // what /.rum/web-vitals/dist/web-vitals.iife.js is served from
-      'src/vendor/web-vitals.iife.js',
-    ],
-    '^1': ['src/index.js'],
-  },
-};
+// Files that loaders request through aliases (rum.hlx.page logs, November 2026), per package
+// and alias spec. Kept as JSON so the libraries' release jobs can read it too: they refuse to
+// move an alias to a release that doesn't serve every file listed for it.
+export const ALIAS_REQUESTS = aliasRequests;
 
 // The collector's production domains; each selects the aem.live host its requests read
 // (rum.hlx.page: aem.live, rum.hlx-cloudflare.page: aem-cloudflare.live).

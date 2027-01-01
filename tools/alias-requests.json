@@ -1,0 +1,32 @@
+{
+  "helix-rum-js": {
+    "^2": [
+      "dist/rum-standalone.js",
+      "dist/micro.js",
+      "dist/rum-standalone-404.js"
+    ],
+    "^1": [
+      "src/index.js"
+    ]
+  },
+  "helix-rum-enhancer": {
+    "^2": [
+      "src/index.js",
+      "src/plugins/a11y.js",
+      "src/plugins/cwv.js",
+      "src/plugins/form.js",
+      "src/plugins/martech.js",
+      "src/plugins/onetrust.js",
+      "src/plugins/redirect.js",
+      "src/plugins/softnav.js",
+      "src/plugins/trustarc.js",
+      "src/plugins/usercentrics.js",
+      "src/plugins/video.js",
+      "src/plugins/webcomponent.js",
+      "src/vendor/web-vitals.iife.js"
+    ],
+    "^1": [
+      "src/index.js"
+    ]
+  }
+}
